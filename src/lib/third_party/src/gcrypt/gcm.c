@@ -42,7 +42,12 @@
 
 static void xorbytes( unsigned char *dst, const unsigned char *src, int n) {
     while(n > LBLOCKSIZE) {
-	*(unsigned long int *)dst ^= *(const unsigned long int *)src;
+	unsigned long int tmp_src;
+	memcpy(&tmp_src, src, sizeof(tmp_src));
+	unsigned long int tmp_dst;
+	memcpy(&tmp_dst, dst, sizeof(tmp_dst));
+	tmp_dst ^= tmp_src;
+	memcpy(dst, &tmp_dst, sizeof(tmp_dst));
 	dst += LBLOCKSIZE;
 	src += LBLOCKSIZE;
 	n -= LBLOCKSIZE;
