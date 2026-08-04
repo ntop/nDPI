@@ -2118,7 +2118,7 @@ void ndpi_popcount_count(struct ndpi_popcount *h, const u_int8_t *buf, u_int32_t
   /* Trivial alg. TODO: there are lots of better, more performant algorithms */
 
   for(i = 0; i < buf_len / 4; i++)
-    h->pop_count += __builtin_popcount(*(u_int32_t *)(buf + i * 4));
+    h->pop_count += __builtin_popcount(get_u_int32_t(buf, i * 4));
   for(i = 0; i < buf_len % 4; i++)
     h->pop_count += __builtin_popcount(buf[buf_len - (buf_len % 4) + i]);
 
@@ -2318,7 +2318,7 @@ void ndpi_print_ranking(ndpi_ranking *rank) {
     ndpi_ranking_epoch_entry *this_entries = (ndpi_ranking_epoch_entry*)&rank->epochs[i*epoch_len + sizeof(epoch->epoch)];
     u_int32_t j;
 
-    fprintf(stdout, "\t[epoch %u @ %u]\n", i, epoch->epoch);
+    fprintf(stdout, "\t[epoch %u @ %llu]\n", i, (long long unsigned int)epoch->epoch);
 
     for(j=0; j<rank->header.max_num_entries; j++) {
       fprintf(stdout, "\t\t[%2d] %u - %llu\n", j,
@@ -2361,7 +2361,7 @@ u_int16_t ndpi_ranking_add_epoch(ndpi_ranking *rank,
 
   qsort(entries, num_epoch_entries, sizeof(ndpi_ranking_epoch_entry), _comp);
 
-  epoch_len = (sizeof(ndpi_ranking_epoch_entry) * rank->header.max_num_entries) + sizeof(u_int32_t /* epoch */);
+  epoch_len = (sizeof(ndpi_ranking_epoch_entry) * rank->header.max_num_entries) + sizeof(this_epoch->epoch);
   offset = epoch_len * rank->header.next_epoch_id;
   this_epoch = (ndpi_ranking_epoch*)&rank->epochs[offset];
 
