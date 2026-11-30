@@ -38,7 +38,6 @@
  * TODO
  *  - Support PSK only mode (instead of TLS)
  *  - Support PSK + TLS mode (PSK used for early authentication)
- *  - TLS certificate extraction
  *
  */
 
@@ -58,6 +57,23 @@
 #define P_HMAC_NONE 0                            // No HMAC
 #define P_HARD_RESET_PACKET_ID_OFFSET(hmac_size) (9 + hmac_size)
 #define P_PACKET_ID_ARRAY_LEN_OFFSET(hmac_size)  (P_HARD_RESET_PACKET_ID_OFFSET(hmac_size) + 8 * (!!(hmac_size)))
+
+#define OPENVPN_SESSION_ID_LEN 8
+#define OPENVPN_CONTROL_PACKET_ID_LEN 4
+#define OPENVPN_CONTROL_PACKET_ID_LEN_WITH_HMAC 8
+#define OPENVPN_MAX_ACKS 8
+#define OPENVPN_TLS_HMAC_SIZE_SET 0x01
+#define OPENVPN_TLS_MESSAGE_ID_SEEN 0x02
+#define OPENVPN_TLS_REASSEMBLY_FAILED 0x04
+
+static const int8_t openvpn_tls_hmac_sizes[] = { P_HMAC_NONE, P_HMAC_128, P_HMAC_160 };
+
+struct openvpn_tls_payload {
+  const u_int8_t *data;
+  u_int16_t len;
+  u_int32_t message_id;
+  int8_t hmac_size;
+};
 
 
 static void ndpi_int_openvpn_add_connection(struct ndpi_detection_module_struct * const ndpi_struct,
@@ -131,6 +147,150 @@ static int8_t detect_hmac_size(const u_int8_t *payload, int payload_len) {
     return P_HMAC_NONE;
 
   return(-1);
+}
+
+static int openvpn_tls_record_header_is_valid(const u_int8_t *payload, u_int16_t payload_len)
+{
+  if(payload_len == 0 || payload[0] < 20 || payload[0] > 24)
+    return 0;
+
+  return payload_len < 2 || payload[1] == 0x03;
+}
+
+static int openvpn_get_tls_payload(const u_int8_t *payload, u_int16_t payload_len,
+                                   int8_t hmac_size, struct openvpn_tls_payload *result)
+{
+  u_int16_t offset = 1 + OPENVPN_SESSION_ID_LEN;
+  u_int16_t packet_id_len;
+  u_int8_t ack_count;
+
+  if(payload_len < offset || hmac_size < P_HMAC_NONE)
+    return 0;
+
+  offset += (u_int16_t)hmac_size;
+  packet_id_len = hmac_size == P_HMAC_NONE ? OPENVPN_CONTROL_PACKET_ID_LEN :
+                                             OPENVPN_CONTROL_PACKET_ID_LEN_WITH_HMAC;
+  if(payload_len < (u_int32_t)offset + packet_id_len + 1)
+    return 0;
+
+  offset += packet_id_len;
+  ack_count = payload[offset++];
+  if(ack_count > OPENVPN_MAX_ACKS ||
+     payload_len < (u_int32_t)offset + ((u_int32_t)ack_count * sizeof(u_int32_t)))
+    return 0;
+
+  offset += (u_int16_t)ack_count * sizeof(u_int32_t);
+  if(ack_count > 0) {
+    if(payload_len < (u_int32_t)offset + OPENVPN_SESSION_ID_LEN)
+      return 0;
+    offset += OPENVPN_SESSION_ID_LEN;
+  }
+
+  if(payload_len < (u_int32_t)offset + sizeof(u_int32_t))
+    return 0;
+
+  result->message_id = ntohl(*(const u_int32_t *)(payload + offset));
+  offset += sizeof(u_int32_t);
+  result->data = payload + offset;
+  result->len = payload_len - offset;
+  result->hmac_size = hmac_size;
+  return result->len > 0;
+}
+
+static int openvpn_tls_message_id_is_usable(struct ndpi_flow_struct *flow,
+                                            int dir, u_int32_t message_id)
+{
+  u_int8_t state = flow->metadata.openvpn.ovpn_tls_state[dir];
+
+  if(state & OPENVPN_TLS_REASSEMBLY_FAILED)
+    return 0;
+  if(!(state & OPENVPN_TLS_MESSAGE_ID_SEEN))
+    return 1;
+  if(message_id == flow->metadata.openvpn.ovpn_tls_last_message_id[dir])
+    return 2; /* Retransmission. */
+  if(message_id != flow->metadata.openvpn.ovpn_tls_last_message_id[dir] + 1) {
+    flow->metadata.openvpn.ovpn_tls_state[dir] |= OPENVPN_TLS_REASSEMBLY_FAILED;
+    return 0;
+  }
+  return 1;
+}
+
+static void ndpi_search_openvpn_tls(struct ndpi_detection_module_struct *ndpi_struct,
+                                    struct ndpi_flow_struct *flow)
+{
+  struct ndpi_packet_struct *packet = &ndpi_struct->packet;
+  struct openvpn_tls_payload candidate;
+  const u_int8_t *payload = packet->payload;
+  u_int16_t payload_len = packet->payload_packet_len;
+  int dir = packet->packet_direction;
+  int8_t hmac_size;
+  u_int i;
+
+  if(packet->tcp != NULL) {
+    u_int16_t frame_len;
+
+    if(payload_len < sizeof(u_int16_t))
+      return;
+    frame_len = ntohs(*(const u_int16_t *)payload);
+    if(frame_len == 0 || frame_len > payload_len - sizeof(u_int16_t))
+      return;
+    payload += sizeof(u_int16_t);
+    payload_len = frame_len;
+  }
+
+  if(payload_len < 1 || (payload[0] & P_OPCODE_MASK) != P_CONTROL_V1)
+    return;
+
+  flow->core.tls_quic.from_openvpn = 1;
+
+  if(flow->metadata.openvpn.ovpn_tls_state[dir] & OPENVPN_TLS_REASSEMBLY_FAILED)
+    return;
+
+  if(flow->metadata.openvpn.ovpn_tls_state[dir] & OPENVPN_TLS_HMAC_SIZE_SET) {
+    hmac_size = flow->metadata.openvpn.ovpn_tls_hmac_size[dir];
+    if(!openvpn_get_tls_payload(payload, payload_len, hmac_size, &candidate))
+      return;
+  } else {
+    hmac_size = -1;
+    for(i = 0; i < NDPI_ARRAY_LENGTH(openvpn_tls_hmac_sizes); i++) {
+      int8_t candidate_hmac = openvpn_tls_hmac_sizes[i];
+
+      if(candidate_hmac != P_HMAC_NONE &&
+         payload_len < 1 + OPENVPN_SESSION_ID_LEN + candidate_hmac + sizeof(u_int32_t))
+        continue;
+      if(candidate_hmac != P_HMAC_NONE &&
+         !check_for_valid_hmac(ntohl(*(const u_int32_t *)(payload + 1 + OPENVPN_SESSION_ID_LEN))))
+        continue;
+      if(!openvpn_get_tls_payload(payload, payload_len, candidate_hmac, &candidate))
+        continue;
+      if(flow->core.tls_quic.message[dir].buffer_used == 0 &&
+         !openvpn_tls_record_header_is_valid(candidate.data, candidate.len))
+        continue;
+      hmac_size = candidate_hmac;
+      break;
+    }
+    if(hmac_size < P_HMAC_NONE)
+      return;
+  }
+
+  if(flow->core.tls_quic.message[dir].buffer_used == 0 &&
+     !openvpn_tls_record_header_is_valid(candidate.data, candidate.len))
+    return; /* Do not feed opaque tls-crypt data to the TLS parser. */
+
+  i = openvpn_tls_message_id_is_usable(flow, dir, candidate.message_id);
+  if(i == 0)
+    return;
+  if(i == 2)
+    return;
+
+  flow->metadata.openvpn.ovpn_tls_hmac_size[dir] = hmac_size;
+  flow->metadata.openvpn.ovpn_tls_state[dir] |= OPENVPN_TLS_HMAC_SIZE_SET | OPENVPN_TLS_MESSAGE_ID_SEEN;
+  flow->metadata.openvpn.ovpn_tls_last_message_id[dir] = candidate.message_id;
+
+  (void)ndpi_search_tls_buffer(ndpi_struct, flow,
+                               &flow->metadata.protos.tls_quic,
+                               &flow->core.tls_quic.message[dir],
+                               candidate.data, candidate.len);
 }
 
 static int search_standard(struct ndpi_detection_module_struct* ndpi_struct,
@@ -493,6 +653,10 @@ static void ndpi_search_openvpn(struct ndpi_detection_module_struct* ndpi_struct
             flow->metadata.openvpn.ovpn_alg_heur_opcode_state == 1) {
     NDPI_EXCLUDE_DISSECTOR(ndpi_struct, flow);
   }
+
+  if(flow->core.detected_protocol_stack[0] == NDPI_PROTOCOL_OPENVPN ||
+     flow->core.detected_protocol_stack[1] == NDPI_PROTOCOL_OPENVPN)
+    ndpi_search_openvpn_tls(ndpi_struct, flow);
 
 }
 
