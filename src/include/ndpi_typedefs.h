@@ -1825,9 +1825,11 @@ struct ndpi_flow_tls_quic_metadata_struct {
   char ja3_server[33], ja4_client[37], ja4_ndpi_client[37], *ja4_client_raw;
   char tlsfp_client[50]; /* nDPI TLS client fingerprint */
   u_int16_t server_cipher;
+  u_int16_t key_exchange_group; /* ServerHello key_share (TLS 1.3) or ServerKeyExchange curve (TLS <= 1.2) */
   u_int8_t sha1_certificate_fingerprint[20];
   u_int8_t client_hello_processed:1, ch_direction:1, subprotocol_detected:1,
-    server_hello_processed:1, fingerprint_set:1, webrtc:1;
+    server_hello_processed:1, fingerprint_set:1, webrtc:1,
+    hello_retry_request:1; /* The last ServerHello is a TLS 1.3 HelloRetryRequest: the real one follows */
 
   struct tls_heuristics browser_heuristics;
   u_int16_t ssl_version, server_names_len;

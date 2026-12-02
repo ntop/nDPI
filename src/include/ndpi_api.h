@@ -1313,6 +1313,8 @@ extern "C" {
   const char* ndpi_tls_key_share_group2str(u_int16_t group_id, char unknown_group[8]);
   const char* ndpi_tls_supported_version2str(u_int16_t version_id, char unknown_version[8]);
 
+  bool ndpi_is_grease_value(u_int16_t value);
+
   const char* ndpi_tunnel2str(ndpi_packet_tunnel tt);
   u_int16_t ndpi_guess_host_protocol_id(struct ndpi_detection_module_struct *ndpi_struct,
 					struct ndpi_flow_struct *flow);

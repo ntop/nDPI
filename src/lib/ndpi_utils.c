@@ -681,6 +681,18 @@ const char* ndpi_cipher2str(u_int32_t cipher, char unknown_cipher[8]) {
   case TLS_SM4_CCM_SM3:	return("TLS_SM4_CCM_SM3");
   case TLS_SHA256_SHA256:	return("TLS_SHA256_SHA256");
   case TLS_SHA384_SHA384:	return("TLS_SHA384_SHA384");
+  case TLS_ASCONAEAD128_ASCONHASH256:	return("TLS_ASCONAEAD128_ASCONHASH256");
+  case TLS_ASCONAEAD128_SHA256:	return("TLS_ASCONAEAD128_SHA256");
+  case TLS_AES_128_GCM_ASCONHASH256:	return("TLS_AES_128_GCM_ASCONHASH256");
+  case TLS_AES_128_CCM_ASCONHASH256:	return("TLS_AES_128_CCM_ASCONHASH256");
+  case TLS_BELT_CHE256_BELT_HASH:	return("TLS_BELT_CHE256_BELT_HASH");
+  case TLS_BASH_PRG_AE2561_BASH256:	return("TLS_BASH_PRG_AE2561_BASH256");
+  case TLS_AEGIS_256_SHA512:	return("TLS_AEGIS_256_SHA512");
+  case TLS_AEGIS_128L_SHA256:	return("TLS_AEGIS_128L_SHA256");
+  case TLS_GOSTR341112_256_WITH_KUZNYECHIK_MGM_L:	return("TLS_GOSTR341112_256_WITH_KUZNYECHIK_MGM_L");
+  case TLS_GOSTR341112_256_WITH_MAGMA_MGM_L:	return("TLS_GOSTR341112_256_WITH_MAGMA_MGM_L");
+  case TLS_GOSTR341112_256_WITH_KUZNYECHIK_MGM_S:	return("TLS_GOSTR341112_256_WITH_KUZNYECHIK_MGM_S");
+  case TLS_GOSTR341112_256_WITH_MAGMA_MGM_S:	return("TLS_GOSTR341112_256_WITH_MAGMA_MGM_S");
   case TLS_EMPTY_RENEGOTIATION_INFO_SCSV:	return("TLS_EMPTY_RENEGOTIATION_INFO_SCSV");
   case TLS_FALLBACK_SCSV:	return("TLS_FALLBACK_SCSV");
   case TLS_CIPHER_GREASE_RESERVED_0:	return("TLS_CIPHER_GREASE_RESERVED_0");
@@ -1386,7 +1398,7 @@ void ndpi_serialize_tls_blocks(struct ndpi_detection_module_struct *ndpi_struct,
 
       for(i=0; i<c->num_elliptic_curve_point_format; i++)
 	ndpi_serialize_string_string(serializer, "",
-				     ndpi_tls_elliptic_curve2str(c->elliptic_curve_point_format[i], unknown_curve));
+				     ndpi_tls_elliptic_curve_point_format2str(c->elliptic_curve_point_format[i], unknown_curve));
 
       ndpi_serialize_end_of_list(serializer);
     }
@@ -1474,7 +1486,7 @@ void ndpi_serialize_tls_blocks(struct ndpi_detection_module_struct *ndpi_struct,
 
       for(i=0; i<s->num_elliptic_curve_point_format; i++)
 	ndpi_serialize_string_string(serializer, "",
-				     ndpi_tls_elliptic_curve2str(s->elliptic_curve_point_format[i], unknown_curve));
+				     ndpi_tls_elliptic_curve_point_format2str(s->elliptic_curve_point_format[i], unknown_curve));
 
       ndpi_serialize_end_of_list(serializer);
     }
@@ -5685,7 +5697,7 @@ case 21: return "padding";
 case 22: return "encrypt_then_mac";
 
 /* RFC 7627 - Extended Master Secret Extension */
-case 23: return "extended_master_secret";
+case 23: return "extended_main_secret"; /* Renamed from extended_master_secret (RFC 9846) */
 
 /* RFC 8472 - Token Binding for TLS */
 case 24: return "token_binding";
@@ -5776,6 +5788,12 @@ case 61: return "rrc";
 /* draft-ietf-tls-tlsflags - TLS Flags Extension */
 case 62: return "tls_flags";
 
+/* draft-ietf-dance-client-auth */
+case 63: return "dane_clientid";
+
+/* draft-ietf-tls-trust-anchor-ids (temporary registration, expires 2027-11-18) */
+case 0xCA34: return "trust_anchors";
+
 /* RFC 9849 - TLS Encrypted Client Hello (ECH) Extensions */
 case 64768: return "ech_outer_extensions";
 case 65037: return "encrypted_client_hello";
@@ -5817,174 +5835,121 @@ default:
 /* ****************************************** */
 
 const char* ndpi_tls_elliptic_curve2str(u_int16_t curve_id, char unknown_curve[8]) {
-  if((curve_id >= 0x002B) && (curve_id <= 0x003F))
-    return "(Reserved)";
+  return(ndpi_tls_supported_groups2str(curve_id, unknown_curve));
+}
 
-  switch (curve_id) {
-    /* RFC 4492 / 8422 - Standard Curves */
-  case 0x0001: return "sect163k1";           // deprecated
-  case 0x0002: return "sect163r1";           // deprecated
-  case 0x0003: return "sect163r2";           // deprecated
-  case 0x0004: return "sect193r1";           // deprecated
-  case 0x0005: return "sect193r2";           // deprecated
-  case 0x0006: return "sect233k1";           // deprecated
-  case 0x0007: return "sect233r1";           // deprecated
-  case 0x0008: return "sect239k1";           // deprecated
-  case 0x0009: return "sect283k1";           // deprecated
-  case 0x000A: return "sect283r1";           // deprecated
-  case 0x000B: return "sect409k1";           // deprecated
-  case 0x000C: return "sect409r1";           // deprecated
-  case 0x000D: return "sect571k1";           // deprecated
-  case 0x000E: return "sect571r1";           // deprecated
-  case 0x000F: return "secp160k1";           // deprecated
-  case 0x0010: return "secp160r1";           // deprecated
-  case 0x0011: return "secp160r2";           // deprecated
-  case 0x0012: return "secp192k1";           // deprecated
-  case 0x0013: return "secp192r1";           // P-192, deprecated
-  case 0x0014: return "secp224k1";           // deprecated
-  case 0x0015: return "secp224r1";           // P-224
-  case 0x0016: return "secp256k1";           // deprecated
-  case 0x0017: return "secp256r1";           // P-256
-  case 0x0018: return "secp384r1";           // P-384
-  case 0x0019: return "secp521r1";           // P-521
+/* ****************************************** */
 
-    /* RFC 7027 - Brainpool Curves */
-  case 0x001A: return "brainpoolP256r1";
-  case 0x001B: return "brainpoolP384r1";
-  case 0x001C: return "brainpoolP512r1";
+/*
+  IANA TLS EC Point Format
+  https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-9
+*/
+const char* ndpi_tls_elliptic_curve_point_format2str(u_int16_t format_id, char unknown_format[8]) {
+  switch(format_id) {
+  case 0: return("uncompressed");
+  case 1: return("ansiX962_compressed_prime");
+  case 2: return("ansiX962_compressed_char2");
+  default:
+    if(format_id >= 248 && format_id <= 255)
+      return("(Experimental/Private Use)");
 
-    /* RFC 8422 - TLS 1.3 Recommended Curves */
-  case 0x001D: return "x25519";              // Curve25519
-  case 0x001E: return "x448";                // Curve448
-
-    /* RFC 8998 - Hybrid Key Exchange in TLS 1.3 */
-  case 0x001F: return "brainpoolP256r1tls13"; // Reserved, not used
-  case 0x0020: return "brainpoolP384r1tls13"; // Reserved, not used
-  case 0x0021: return "brainpoolP512r1tls13"; // Reserved, not used
-
-    /* RFC 9189 - Post-Quantum Hybrid Key Exchange */
-  case 0x0022: return "x25519kyber768";
-  case 0x0023: return "secp256r1kyber768";
-  case 0x0024: return "x25519kyber1024";
-  case 0x0025: return "secp256r1kyber1024";
-  case 0x0026: return "secp384r1kyber768";
-  case 0x0027: return "secp384r1kyber1024";
-  case 0x0028: return "secp521r1kyber1024";
-  case 0x0029: return "x448kyber768";
-  case 0x002A: return "x448kyber1024";
-
-    /* Arbitrary Prime and Characteristic-2 Curves */
-  case 0xFF01: return "arbitrary_explicit_prime_curves";
-  case 0xFF02: return "arbitrary_explicit_char2_curves";
-
-    /* GREASE values for Elliptic Curves (RFC 8701) */
-  case 0x0A0A: return "(GREASE)";
-  case 0x1A1A: return "(GREASE)";
-  case 0x2A2A: return "(GREASE)";
-  case 0x3A3A: return "(GREASE)";
-  case 0x4A4A: return "(GREASE)";
-  case 0x5A5A: return "(GREASE)";
-  case 0x6A6A: return "(GREASE)";
-  case 0x7A7A: return "(GREASE)";
-  case 0x8A8A: return "(GREASE)";
-  case 0x9A9A: return "(GREASE)";
-  case 0xAAAA: return "(GREASE)";
-  case 0xBABA: return "(GREASE)";
-  case 0xCACA: return "(GREASE)";
-  case 0xDADA: return "(GREASE)";
-  case 0xEAEA: return "(GREASE)";
-  case 0xFAFA: return "(GREASE)";
-
-   default:
-    ndpi_snprintf(unknown_curve, 8, "0X%04X", curve_id);
-    return(unknown_curve);
+    ndpi_snprintf(unknown_format, 8, "0X%04X", format_id);
+    return(unknown_format);
   }
 }
 
 /* ****************************************** */
 
+/*
+  IANA TLS SignatureScheme (updated 2026-11-05)
+  https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-signaturescheme
+  plus the TLS 1.2 SignatureAndHashAlgorithm pairs (RFC 5246) reserved there for backward compatibility
+*/
 const char* ndpi_tls_signature_algo2str(u_int16_t algo_id, char unknown_algo[8]) {
-  if (algo_id >= 0xFE00 && algo_id <= 0xFEFF) {
+  if(ndpi_is_grease_value(algo_id))
+    return("(GREASE)");
+
+  if(algo_id >= 0xFE00)
     return("(Experimental/Private Use)");
-  }
 
-  switch (algo_id) {
-    // Legacy RSA PKCS#1 schemes (deprecated in TLS 1.3)
-  case 0x0201: return "rsa_pkcs1_sha1";          // Deprecated
-  case 0x0401: return "rsa_pkcs1_sha256";
-  case 0x0501: return "rsa_pkcs1_sha384";
-  case 0x0601: return "rsa_pkcs1_sha512";
+  switch(algo_id) {
+    /* RSASSA-PKCS1-v1_5 */
+  case 0x0201: return("rsa_pkcs1_sha1");
+  case 0x0401: return("rsa_pkcs1_sha256");
+  case 0x0501: return("rsa_pkcs1_sha384");
+  case 0x0601: return("rsa_pkcs1_sha512");
+  case 0x0420: return("rsa_pkcs1_sha256_legacy");
+  case 0x0520: return("rsa_pkcs1_sha384_legacy");
+  case 0x0620: return("rsa_pkcs1_sha512_legacy");
 
-    // Legacy DSA schemes (deprecated)
-  case 0x0202: return "dsa_sha1";                // Deprecated
-  case 0x0402: return "dsa_sha256";              // Deprecated
-  case 0x0502: return "dsa_sha384";              // Deprecated
-  case 0x0602: return "dsa_sha512";              // Deprecated
+    /* ECDSA */
+  case 0x0203: return("ecdsa_sha1");
+  case 0x0403: return("ecdsa_secp256r1_sha256");
+  case 0x0503: return("ecdsa_secp384r1_sha384");
+  case 0x0603: return("ecdsa_secp521r1_sha512");
+  case 0x081A: return("ecdsa_brainpoolP256r1tls13_sha256");
+  case 0x081B: return("ecdsa_brainpoolP384r1tls13_sha384");
+  case 0x081C: return("ecdsa_brainpoolP512r1tls13_sha512");
 
-    // Legacy ECDSA schemes (deprecated format)
-  case 0x0203: return "ecdsa_sha1";              // Deprecated
-  case 0x0403: return "ecdsa_sha256";
-  case 0x0503: return "ecdsa_sha384";
-  case 0x0603: return "ecdsa_sha512";
+    /* RSASSA-PSS */
+  case 0x0804: return("rsa_pss_rsae_sha256");
+  case 0x0805: return("rsa_pss_rsae_sha384");
+  case 0x0806: return("rsa_pss_rsae_sha512");
+  case 0x0809: return("rsa_pss_pss_sha256");
+  case 0x080A: return("rsa_pss_pss_sha384");
+  case 0x080B: return("rsa_pss_pss_sha512");
 
-    // Legacy RSASSA-PSS without MGF1 (deprecated)
-  case 0x0804: return "rsa_pss_sha256";          // Old format
-  case 0x0805: return "rsa_pss_sha384";          // Old format
-  case 0x0806: return "rsa_pss_sha512";          // Old format
+    /* EdDSA */
+  case 0x0807: return("ed25519");
+  case 0x0808: return("ed448");
 
-    // EdDSA schemes (RFC 8422, RFC 8446)
-  case 0x0807: return "ed25519";
-  case 0x0808: return "ed448";
+    /* Identity based, SM2, GOST and bign */
+  case 0x0704: return("eccsi_sha256");
+  case 0x0705: return("iso_ibs1");
+  case 0x0706: return("iso_ibs2");
+  case 0x0707: return("iso_chinese_ibs");
+  case 0x0708: return("sm2sig_sm3");
+  case 0x0709: return("gostr34102012_256a");
+  case 0x070A: return("gostr34102012_256b");
+  case 0x070B: return("gostr34102012_256c");
+  case 0x070C: return("gostr34102012_256d");
+  case 0x070D: return("gostr34102012_512a");
+  case 0x070E: return("gostr34102012_512b");
+  case 0x070F: return("gostr34102012_512c");
+  case 0x0710: return("bign-with-hbelt");
+  case 0x0711: return("bign-with-bash384");
+  case 0x0712: return("bign-with-bash512");
 
-    // RSASSA-PSS with MGF1 (TLS 1.3, RFC 8446)
-  case 0x0809: return "rsa_pss_rsae_sha256";
-  case 0x080A: return "rsa_pss_rsae_sha384";
-  case 0x080B: return "rsa_pss_rsae_sha512";
+    /* Post-quantum: ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) */
+  case 0x0904: return("mldsa44");
+  case 0x0905: return("mldsa65");
+  case 0x0906: return("mldsa87");
+  case 0x0911: return("slhdsa_sha2_128s");
+  case 0x0912: return("slhdsa_sha2_128f");
+  case 0x0913: return("slhdsa_sha2_192s");
+  case 0x0914: return("slhdsa_sha2_192f");
+  case 0x0915: return("slhdsa_sha2_256s");
+  case 0x0916: return("slhdsa_sha2_256f");
+  case 0x0917: return("slhdsa_shake_128s");
+  case 0x0918: return("slhdsa_shake_128f");
+  case 0x0919: return("slhdsa_shake_192s");
+  case 0x091A: return("slhdsa_shake_192f");
+  case 0x091B: return("slhdsa_shake_256s");
+  case 0x091C: return("slhdsa_shake_256f");
 
-    // RSASSA-PSS with PSS padding only (RFC 8446)
-  case 0x080C: return "rsa_pss_pss_sha256";
-  case 0x080D: return "rsa_pss_pss_sha384";
-  case 0x080E: return "rsa_pss_pss_sha512";
-
-    // ECDSA_branchy (historical, not in standards)
-  case 0x080F: return "ecdsa_branchy";
-
-    // ML-DSA schemes FIPS 204
-  case 0x0904: return " ml_dsa_44";
-  case 0x0905: return " ml_dsa_65";
-  case 0x0906: return " ml_dsa_87";
-
-    // GOST R 34.10 schemes (RFC 9189)
-  case 0xEE01: return "gostr34102012_256";
-  case 0xEE02: return "gostr34102012_512";
-
-    // SM2 signature scheme (Chinese standard)
-  case 0xEE03: return "sm2sig_sm3";
-
-    // Anonymous schemes (deprecated and insecure)
-  case 0x0200: return "anonymous_sha1";          // Deprecated
-  case 0x0300: return "anonymous_sha224";        // Deprecated
-  case 0x0400: return "anonymous_sha256";        // Deprecated
-  case 0x0500: return "anonymous_sha384";        // Deprecated
-  case 0x0600: return "anonymous_sha512";        // Deprecated
-
-    // GREASE values for signature algorithms (RFC 8701)
-  case 0x0A0A: return "(GREASE)";
-  case 0x1A1A: return "(GREASE)";
-  case 0x2A2A: return "(GREASE)";
-  case 0x3A3A: return "(GREASE)";
-  case 0x4A4A: return "(GREASE)";
-  case 0x5A5A: return "(GREASE)";
-  case 0x6A6A: return "(GREASE)";
-  case 0x7A7A: return "(GREASE)";
-  case 0x8A8A: return "(GREASE)";
-  case 0x9A9A: return "(GREASE)";
-  case 0xAAAA: return "(GREASE)";
-  case 0xBABA: return "(GREASE)";
-  case 0xCACA: return "(GREASE)";
-  case 0xDADA: return "(GREASE)";
-  case 0xEAEA: return "(GREASE)";
-  case 0xFAFA: return "(GREASE)";
+    /* TLS 1.2 pairs (hash << 8 | signature) not in the SignatureScheme registry */
+  case 0x0301: return("rsa_pkcs1_sha224");
+  case 0x0302: return("dsa_sha224");
+  case 0x0303: return("ecdsa_sha224");
+  case 0x0202: return("dsa_sha1");
+  case 0x0402: return("dsa_sha256");
+  case 0x0502: return("dsa_sha384");
+  case 0x0602: return("dsa_sha512");
+  case 0x0200: return("anonymous_sha1");
+  case 0x0300: return("anonymous_sha224");
+  case 0x0400: return("anonymous_sha256");
+  case 0x0500: return("anonymous_sha384");
+  case 0x0600: return("anonymous_sha512");
 
   default:
     ndpi_snprintf(unknown_algo, 8, "0X%04X", algo_id);
@@ -5995,83 +5960,79 @@ const char* ndpi_tls_signature_algo2str(u_int16_t algo_id, char unknown_algo[8])
 /* ****************************************** */
 
 typedef struct {
-  unsigned short id;
-  const char* name;
-  const char* type;
-  int bits;
-  int deprecated;
-  int tls13_supported;
-} tls_named_group_info;
+  u_int16_t id;
+  const char *name;
+} tls_group_info;
 
-static const tls_named_group_info named_groups[] = {
-  // ========== Elliptic Curve Groups (ECDHE) ==========
-  // Deprecated binary/sect curves (RFC 4492)
-  {0x0001, "sect163k1", "EC", 163, 1, 0},
-  {0x0002, "sect163r1", "EC", 163, 1, 0},
-  {0x0003, "sect163r2", "EC", 163, 1, 0},
-  {0x0004, "sect193r1", "EC", 193, 1, 0},
-  {0x0005, "sect193r2", "EC", 193, 1, 0},
-  {0x0006, "sect233k1", "EC", 233, 1, 0},
-  {0x0007, "sect233r1", "EC", 233, 1, 0},
-  {0x0008, "sect239k1", "EC", 239, 1, 0},
-  {0x0009, "sect283k1", "EC", 283, 1, 0},
-  {0x000A, "sect283r1", "EC", 283, 1, 0},
-  {0x000B, "sect409k1", "EC", 409, 1, 0},
-  {0x000C, "sect409r1", "EC", 409, 1, 0},
-  {0x000D, "sect571k1", "EC", 571, 1, 0},
-  {0x000E, "sect571r1", "EC", 571, 1, 0},
-
-  // Prime curves (secp*)
-  {0x000F, "secp160k1", "EC", 160, 1, 0},
-  {0x0010, "secp160r1", "EC", 160, 1, 0},
-  {0x0011, "secp160r2", "EC", 160, 1, 0},
-  {0x0012, "secp192k1", "EC", 192, 1, 0},
-  {0x0013, "secp192r1", "EC", 192, 1, 0},  // P-192, deprecated
-  {0x0014, "secp224k1", "EC", 224, 1, 0},
-  {0x0015, "secp224r1", "EC", 224, 0, 1},  // P-224
-  {0x0016, "secp256k1", "EC", 256, 1, 0},  // Bitcoin curve
-  {0x0017, "secp256r1", "EC", 256, 0, 1},  // P-256 (NIST), widely used
-  {0x0018, "secp384r1", "EC", 384, 0, 1},  // P-384
-  {0x0019, "secp521r1", "EC", 521, 0, 1},  // P-521
-
-  // Brainpool curves (RFC 7027)
-  {0x001A, "brainpoolP256r1", "EC", 256, 1, 0},
-  {0x001B, "brainpoolP384r1", "EC", 384, 1, 0},
-  {0x001C, "brainpoolP512r1", "EC", 512, 1, 0},
-
-  // Montgomery curves (RFC 7748, RFC 8446)
-  {0x001D, "x25519", "EC", 255, 0, 1},     // Curve25519, recommended
-  {0x001E, "x448", "EC", 448, 0, 1},       // Curve448
-
-  // Reserved for brainpool in TLS 1.3 (not used)
-  {0x001F, "brainpoolP256r1tls13", "EC", 256, 1, 0},
-  {0x0020, "brainpoolP384r1tls13", "EC", 384, 1, 0},
-  {0x0021, "brainpoolP512r1tls13", "EC", 512, 1, 0},
-
-  // Hybrid post-quantum key exchange (RFC 9189)
-  {0x0022, "x25519kyber768", "PQ", 255, 0, 1},
-  {0x0023, "secp256r1kyber768", "PQ", 256, 0, 1},
-  {0x0024, "x25519kyber1024", "PQ", 255, 0, 1},
-  {0x0025, "secp256r1kyber1024", "PQ", 256, 0, 1},
-  {0x0026, "secp384r1kyber768", "PQ", 384, 0, 1},
-  {0x0027, "secp384r1kyber1024", "PQ", 384, 0, 1},
-  {0x0028, "secp521r1kyber1024", "PQ", 521, 0, 1},
-  {0x0029, "x448kyber768", "PQ", 448, 0, 1},
-  {0x002A, "x448kyber1024", "PQ", 448, 0, 1},
-
-  // ========== Finite Field Groups (FFDHE) ==========
-  {0x0100, "ffdhe2048", "DH", 2048, 0, 1},
-  {0x0101, "ffdhe3072", "DH", 3072, 0, 1},
-  {0x0102, "ffdhe4096", "DH", 4096, 0, 1},
-  {0x0103, "ffdhe6144", "DH", 6144, 0, 1},
-  {0x0104, "ffdhe8192", "DH", 8192, 0, 1},
-
-  // ========== Special Values ==========
-  {0xFF01, "arbitrary_explicit_prime_curves", "SPEC", 0, 1, 0},
-  {0xFF02, "arbitrary_explicit_char2_curves", "SPEC", 0, 1, 0},
-
-  // Terminator
-  {0xFFFF, NULL, NULL, 0, 0, 0}
+/*
+  IANA TLS Supported Groups (updated 2026-11-05)
+  https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-8
+*/
+static const tls_group_info tls_groups[] = {
+  { 0x0001, "sect163k1" },
+  { 0x0002, "sect163r1" },
+  { 0x0003, "sect163r2" },
+  { 0x0004, "sect193r1" },
+  { 0x0005, "sect193r2" },
+  { 0x0006, "sect233k1" },
+  { 0x0007, "sect233r1" },
+  { 0x0008, "sect239k1" },
+  { 0x0009, "sect283k1" },
+  { 0x000A, "sect283r1" },
+  { 0x000B, "sect409k1" },
+  { 0x000C, "sect409r1" },
+  { 0x000D, "sect571k1" },
+  { 0x000E, "sect571r1" },
+  { 0x000F, "secp160k1" },
+  { 0x0010, "secp160r1" },
+  { 0x0011, "secp160r2" },
+  { 0x0012, "secp192k1" },
+  { 0x0013, "secp192r1" },
+  { 0x0014, "secp224k1" },
+  { 0x0015, "secp224r1" },
+  { 0x0016, "secp256k1" },
+  { 0x0017, "secp256r1" },
+  { 0x0018, "secp384r1" },
+  { 0x0019, "secp521r1" },
+  { 0x001A, "brainpoolP256r1" },
+  { 0x001B, "brainpoolP384r1" },
+  { 0x001C, "brainpoolP512r1" },
+  { 0x001D, "x25519" },
+  { 0x001E, "x448" },
+  { 0x001F, "brainpoolP256r1tls13" },
+  { 0x0020, "brainpoolP384r1tls13" },
+  { 0x0021, "brainpoolP512r1tls13" },
+  { 0x0022, "GC256A" },
+  { 0x0023, "GC256B" },
+  { 0x0024, "GC256C" },
+  { 0x0025, "GC256D" },
+  { 0x0026, "GC512A" },
+  { 0x0027, "GC512B" },
+  { 0x0028, "GC512C" },
+  { 0x0029, "curveSM2" },
+  { 0x002A, "bign-curve256v1" },
+  { 0x002B, "bign-curve384v1" },
+  { 0x002C, "bign-curve512v1" },
+  { 0x0100, "ffdhe2048" },
+  { 0x0101, "ffdhe3072" },
+  { 0x0102, "ffdhe4096" },
+  { 0x0103, "ffdhe6144" },
+  { 0x0104, "ffdhe8192" },
+  { 0x0200, "MLKEM512" },
+  { 0x0201, "MLKEM768" },
+  { 0x0202, "MLKEM1024" },
+  { 0x11E9, "SecP256r1MLKEM512" },
+  { 0x11EA, "MLKEM512X25519" },
+  { 0x11EB, "SecP256r1MLKEM768" },
+  { 0x11EC, "X25519MLKEM768" },
+  { 0x11ED, "SecP384r1MLKEM1024" },
+  { 0x11EE, "curveSM2MLKEM768" },
+  { 0x11EF, "MLKEM1024X448" },
+  { 0x6399, "X25519Kyber768Draft00" },
+  { 0x639A, "SecP256r1Kyber768Draft00" },
+  { 0xFF01, "arbitrary_explicit_prime_curves" },
+  { 0xFF02, "arbitrary_explicit_char2_curves" },
+  { 0x0000, NULL }
 };
 
 /* ****************************************** */
@@ -6081,29 +6042,33 @@ bool ndpi_is_grease_value(u_int16_t value) {
          (((value >> 12) & 0x0F) == ((value >> 4) & 0x0F));
 }
 
-const char* ndpi_tls_supported_groups2str(u_int16_t group_id, char unknown_group[8]) {
+/* ****************************************** */
+
+static const tls_group_info* tls_group_lookup(u_int16_t group_id) {
   u_int16_t i;
+
+  for(i = 0; tls_groups[i].name != NULL; i++) {
+    if(tls_groups[i].id == group_id)
+      return(&tls_groups[i]);
+  }
+
+  return(NULL);
+}
+
+/* ****************************************** */
+
+const char* ndpi_tls_supported_groups2str(u_int16_t group_id, char unknown_group[8]) {
+  const tls_group_info *group;
 
   if(ndpi_is_grease_value(group_id))
     return("(GREASE)");
 
-  // Check for reserved ranges
-  if ((group_id >= 0x002B && group_id <= 0x003F) ||  // Reserved ECDHE
-      (group_id >= 0x0105 && group_id <= 0x01FF)) {  // Reserved FFDHE
-    return("(Reserved)");
-  }
+  if((group = tls_group_lookup(group_id)) != NULL)
+    return(group->name);
 
-  // Check for experimental/private use
-  if (group_id >= 0xFE00 && group_id <= 0xFEFF) {
+  if((group_id >= 0x01FC && group_id <= 0x01FF) ||
+     (group_id >= 0xFE00 && group_id <= 0xFEFF))
     return("(Experimental/Private Use)");
-  }
-
-  // Search in the table
-  for (i = 0; named_groups[i].name != NULL; i++) {
-    if (named_groups[i].id == group_id) {
-      return(named_groups[i].name);
-    }
-  }
 
   ndpi_snprintf(unknown_group, 8, "0X%04X", group_id);
   return(unknown_group);
@@ -6111,193 +6076,21 @@ const char* ndpi_tls_supported_groups2str(u_int16_t group_id, char unknown_group
 
 /* ****************************************** */
 
-typedef struct {
-  u_int16_t id;
-  const char* name;
-  const char* type;
-  int public_key_size;     // Typical public key size in bytes
-  int shared_secret_size;  // Typical shared secret size in bytes
-  int tls13_supported;
-  int requires_key_share;
-  const char* security_level;
-  const char* rfc;
-  int draft_version;
-  u_int8_t is_pqc;
-} key_share_group_info;
-
-// TLS 1.3 KeyShare groups - Complete and up-to-date
-static const key_share_group_info key_share_groups[] = {
-  // ========== Traditional Elliptic Curve Groups (ECDHE) ==========
-  {0x0017, "secp256r1", "ECDHE", 65, 32, 1, 1, "128-bit", "RFC 8446", 0, 0},
-  {0x0018, "secp384r1", "ECDHE", 97, 48, 1, 1, "192-bit", "RFC 8446", 0, 0},
-  {0x0019, "secp521r1", "ECDHE", 133, 66, 1, 1, "256-bit", "RFC 8446", 0, 0},
-
-  // Montgomery curves (RFC 7748, RFC 8446)
-  {0x001D, "x25519", "ECDHE", 32, 32, 1, 1, "128-bit", "RFC 8446", 0, 0},
-  {0x001E, "x448", "ECDHE", 56, 56, 1, 1, "224-bit", "RFC 8446", 0, 0},
-
-  // ========== Finite Field Groups (FFDHE) ==========
-  {0x0100, "ffdhe2048", "FFDHE", 256, 256, 1, 0, "112-bit", "RFC 7919", 0, 0},
-  {0x0101, "ffdhe3072", "FFDHE", 384, 384, 1, 0, "128-bit", "RFC 7919", 0, 0},
-  {0x0102, "ffdhe4096", "FFDHE", 512, 512, 1, 0, "152-bit", "RFC 7919", 0, 0},
-  {0x0103, "ffdhe6144", "FFDHE", 768, 768, 1, 0, "176-bit", "RFC 7919", 0, 0},
-  {0x0104, "ffdhe8192", "FFDHE", 1024, 1024, 1, 0, "192-bit", "RFC 7919", 0, 0},
-
-  // ========== Kyber-based Hybrid Groups (RFC 9189) ==========
-  {0x0022, "x25519kyber768", "PQ_HYBRID", 32+1184, 32+32, 1, 1, "128-bit + L3", "RFC 9189", 0, 0},
-  {0x0023, "secp256r1kyber768", "PQ_HYBRID", 65+1184, 32+32, 1, 1, "128-bit + L3", "RFC 9189", 0, 0},
-  {0x0024, "x25519kyber1024", "PQ_HYBRID", 32+1568, 32+32, 1, 1, "128-bit + L5", "RFC 9189", 0, 0},
-  {0x0025, "secp256r1kyber1024", "PQ_HYBRID", 65+1568, 32+32, 1, 1, "128-bit + L5", "RFC 9189", 0, 0},
-  {0x0026, "secp384r1kyber768", "PQ_HYBRID", 97+1184, 48+32, 1, 1, "192-bit + L3", "RFC 9189", 0, 0},
-  {0x0027, "secp384r1kyber1024", "PQ_HYBRID", 97+1568, 48+32, 1, 1, "192-bit + L5", "RFC 9189", 0, 0},
-  {0x0028, "secp521r1kyber1024", "PQ_HYBRID", 133+1568, 66+32, 1, 1, "256-bit + L5", "RFC 9189", 0, 0},
-  {0x0029, "x448kyber768", "PQ_HYBRID", 56+1184, 56+32, 1, 1, "224-bit + L3", "RFC 9189", 0, 0},
-  {0x002A, "x448kyber1024", "PQ_HYBRID", 56+1568, 56+32, 1, 1, "224-bit + L5", "RFC 9189", 0, 0},
-
-  // ========== ML-KEM (FIPS 203, formerly Kyber) Hybrid Groups ==========
-  // IANA: https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-18
-  {0x11EB, "SecP256r1MLKEM768", "PQ_HYBRID", 65+1184, 32+32, 1, 1, "128-bit + L3", "RFC 10024", 0, 1},
-  {0x11EC, "X25519MLKEM768", "PQ_HYBRID", 32+1184, 32+32, 1, 1, "128-bit + L3", "RFC 10024", 0, 1},
-  {0x11ED, "SecP384r1MLKEM1024", "PQ_HYBRID", 97+1568, 48+32, 1, 1, "192-bit + L5", "RFC 10024", 0, 1},
-  {0x11EE, "X25519MLKEM1024", "PQ_HYBRID", 32+1568, 32+32, 1, 1, "128-bit + L5", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x11EF, "P256MLKEM1024", "PQ_HYBRID", 65+1568, 32+32, 1, 1, "128-bit + L5", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x11F0, "X448MLKEM768", "PQ_HYBRID", 56+1184, 56+32, 1, 1, "224-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x11F1, "P384MLKEM768", "PQ_HYBRID", 97+1184, 48+32, 1, 1, "192-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x11F2, "X448MLKEM1024", "PQ_HYBRID", 56+1568, 56+32, 1, 1, "224-bit + L5", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x11F3, "P384MLKEM1024", "PQ_HYBRID", 97+1568, 48+32, 1, 1, "192-bit + L5", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x11F4, "P521MLKEM1024", "PQ_HYBRID", 133+1568, 66+32, 1, 1, "256-bit + L5", "draft-ietf-tls-hybrid-design", 10, 0},
-
-  // ========== ML-KEM Only (non-hybrid) ==========
-  {0x11F5, "MLKEM512", "PQ_ONLY", 800, 32, 1, 1, "L1", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x11F6, "MLKEM768", "PQ_ONLY", 1184, 32, 1, 1, "L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x11F7, "MLKEM1024", "PQ_ONLY", 1568, 32, 1, 1, "L5", "draft-ietf-tls-hybrid-design", 10, 0},
-
-  // ========== NTRU Hybrid Groups ==========
-  {0x11F8, "X25519NTRUHPS2048509", "PQ_HYBRID", 32+699, 32+32, 1, 1, "128-bit + L1", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x11F9, "P256NTRUHPS2048509", "PQ_HYBRID", 65+699, 32+32, 1, 1, "128-bit + L1", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x11FA, "X25519NTRUHPS2048677", "PQ_HYBRID", 32+930, 32+32, 1, 1, "128-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x11FB, "P256NTRUHPS2048677", "PQ_HYBRID", 65+930, 32+32, 1, 1, "128-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x11FC, "X448NTRUHPS2048677", "PQ_HYBRID", 56+930, 56+32, 1, 1, "224-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x11FD, "P384NTRUHPS2048677", "PQ_HYBRID", 97+930, 48+32, 1, 1, "192-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-
-  // ========== NTRU Prime Hybrid Groups ==========
-  {0x11FE, "X25519NTRULPR653", "PQ_HYBRID", 32+897, 32+32, 1, 1, "128-bit", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x11FF, "P256NTRULPR653", "PQ_HYBRID", 65+897, 32+32, 1, 1, "128-bit", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1200, "X25519NTRULPR761", "PQ_HYBRID", 32+1039, 32+32, 1, 1, "128-bit", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1201, "P256NTRULPR761", "PQ_HYBRID", 65+1039, 32+32, 1, 1, "128-bit", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1202, "X448NTRULPR761", "PQ_HYBRID", 56+1039, 56+32, 1, 1, "224-bit", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1203, "P384NTRULPR761", "PQ_HYBRID", 97+1039, 48+32, 1, 1, "192-bit", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1204, "P521NTRULPR761", "PQ_HYBRID", 133+1039, 66+32, 1, 1, "256-bit", "draft-ietf-tls-hybrid-design", 10, 0},
-
-  // ========== Saber (LightSaber) Hybrid Groups ==========
-  {0x1205, "X25519LightSaber", "PQ_HYBRID", 32+672, 32+32, 1, 1, "128-bit + L1", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1206, "P256LightSaber", "PQ_HYBRID", 65+672, 32+32, 1, 1, "128-bit + L1", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1207, "X25519Saber", "PQ_HYBRID", 32+992, 32+32, 1, 1, "128-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1208, "P256Saber", "PQ_HYBRID", 65+992, 32+32, 1, 1, "128-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1209, "X448Saber", "PQ_HYBRID", 56+992, 56+32, 1, 1, "224-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x120A, "P384Saber", "PQ_HYBRID", 97+992, 48+32, 1, 1, "192-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-
-  // ========== FrodoKEM Hybrid Groups ==========
-  {0x120B, "X25519Frodo640SHAKE", "PQ_HYBRID", 32+9616, 32+16, 1, 1, "128-bit + L1", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x120C, "P256Frodo640SHAKE", "PQ_HYBRID", 65+9616, 32+16, 1, 1, "128-bit + L1", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x120D, "X25519Frodo976SHAKE", "PQ_HYBRID", 32+15632, 32+24, 1, 1, "128-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x120E, "P256Frodo976SHAKE", "PQ_HYBRID", 65+15632, 32+24, 1, 1, "128-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x120F, "X448Frodo976SHAKE", "PQ_HYBRID", 56+15632, 56+24, 1, 1, "224-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1210, "P384Frodo976SHAKE", "PQ_HYBRID", 97+15632, 48+24, 1, 1, "192-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1211, "X25519Frodo1344SHAKE", "PQ_HYBRID", 32+21520, 32+32, 1, 1, "128-bit + L5", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1212, "P256Frodo1344SHAKE", "PQ_HYBRID", 65+21520, 32+32, 1, 1, "128-bit + L5", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1213, "P384Frodo1344SHAKE", "PQ_HYBRID", 97+21520, 48+32, 1, 1, "192-bit + L5", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1214, "P521Frodo1344SHAKE", "PQ_HYBRID", 133+21520, 66+32, 1, 1, "256-bit + L5", "draft-ietf-tls-hybrid-design", 10, 0},
-
-  // ========== BIKE Hybrid Groups ==========
-  {0x1215, "X25519BIKE1L1", "PQ_HYBRID", 32+1541, 32+32, 1, 1, "128-bit + L1", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1216, "P256BIKE1L1", "PQ_HYBRID", 65+1541, 32+32, 1, 1, "128-bit + L1", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1217, "X25519BIKE1L3", "PQ_HYBRID", 32+3083, 32+32, 1, 1, "128-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1218, "P256BIKE1L3", "PQ_HYBRID", 65+3083, 32+32, 1, 1, "128-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1219, "X448BIKE1L3", "PQ_HYBRID", 56+3083, 56+32, 1, 1, "224-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x121A, "P384BIKE1L3", "PQ_HYBRID", 97+3083, 48+32, 1, 1, "192-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-
-  // ========== HQC Hybrid Groups ==========
-  {0x121B, "X25519HQCL1", "PQ_HYBRID", 32+2249, 32+64, 1, 1, "128-bit + L1", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x121C, "P256HQCL1", "PQ_HYBRID", 65+2249, 32+64, 1, 1, "128-bit + L1", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x121D, "X25519HQCL3", "PQ_HYBRID", 32+4522, 32+64, 1, 1, "128-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x121E, "P256HQCL3", "PQ_HYBRID", 65+4522, 32+64, 1, 1, "128-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x121F, "X448HQCL3", "PQ_HYBRID", 56+4522, 56+64, 1, 1, "224-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1220, "P384HQCL3", "PQ_HYBRID", 97+4522, 48+64, 1, 1, "192-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-
-  // ========== SIKE Hybrid Groups (NOTE: Broken in 2022, included for completeness) ==========
-  {0x1221, "X25519SIKEp434", "PQ_HYBRID_BROKEN", 32+330, 32+16, 0, 0, "128-bit + L1", "draft-ietf-tls-hybrid-design", 0, 0},
-  {0x1222, "P256SIKEp434", "PQ_HYBRID_BROKEN", 65+330, 32+16, 0, 0, "128-bit + L1", "draft-ietf-tls-hybrid-design", 0, 0},
-  {0x1223, "X25519SIKEp503", "PQ_HYBRID_BROKEN", 32+378, 32+24, 0, 0, "128-bit + L2", "draft-ietf-tls-hybrid-design", 0, 0},
-  {0x1224, "P256SIKEp503", "PQ_HYBRID_BROKEN", 65+378, 32+24, 0, 0, "128-bit + L2", "draft-ietf-tls-hybrid-design", 0, 0},
-  {0x1225, "X25519SIKEp610", "PQ_HYBRID_BROKEN", 32+462, 32+24, 0, 0, "128-bit + L3", "draft-ietf-tls-hybrid-design", 0, 0},
-  {0x1226, "P256SIKEp610", "PQ_HYBRID_BROKEN", 65+462, 32+24, 0, 0, "128-bit + L3", "draft-ietf-tls-hybrid-design", 0, 0},
-  {0x1227, "X448SIKEp610", "PQ_HYBRID_BROKEN", 56+462, 56+24, 0, 0, "224-bit + L3", "draft-ietf-tls-hybrid-design", 0, 0},
-  {0x1228, "P384SIKEp610", "PQ_HYBRID_BROKEN", 97+462, 48+24, 0, 0, "192-bit + L3", "draft-ietf-tls-hybrid-design", 0, 0},
-  {0x1229, "X25519SIKEp751", "PQ_HYBRID_BROKEN", 32+564, 32+32, 0, 0, "128-bit + L5", "draft-ietf-tls-hybrid-design", 0, 0},
-  {0x122A, "P256SIKEp751", "PQ_HYBRID_BROKEN", 65+564, 32+32, 0, 0, "128-bit + L5", "draft-ietf-tls-hybrid-design", 0, 0},
-  {0x122B, "P384SIKEp751", "PQ_HYBRID_BROKEN", 97+564, 48+32, 0, 0, "192-bit + L5", "draft-ietf-tls-hybrid-design", 0, 0},
-  {0x122C, "P521SIKEp751", "PQ_HYBRID_BROKEN", 133+564, 66+32, 0, 0, "256-bit + L5", "draft-ietf-tls-hybrid-design", 0, 0},
-
-  // ========== Classic McEliece Hybrid Groups ==========
-  {0x122D, "X25519ClassicMcEliece348864", "PQ_HYBRID", 32+261120, 32+32, 1, 1, "128-bit + L1", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x122E, "P256ClassicMcEliece348864", "PQ_HYBRID", 65+261120, 32+32, 1, 1, "128-bit + L1", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x122F, "X25519ClassicMcEliece460896", "PQ_HYBRID", 32+524160, 32+32, 1, 1, "128-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1230, "P256ClassicMcEliece460896", "PQ_HYBRID", 65+524160, 32+32, 1, 1, "128-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1231, "X448ClassicMcEliece460896", "PQ_HYBRID", 56+524160, 56+32, 1, 1, "224-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1232, "P384ClassicMcEliece460896", "PQ_HYBRID", 97+524160, 48+32, 1, 1, "192-bit + L3", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1233, "X25519ClassicMcEliece6688128", "PQ_HYBRID", 32+1044992, 32+32, 1, 1, "128-bit + L5", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1234, "P256ClassicMcEliece6688128", "PQ_HYBRID", 65+1044992, 32+32, 1, 1, "128-bit + L5", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1235, "P384ClassicMcEliece6688128", "PQ_HYBRID", 97+1044992, 48+32, 1, 1, "192-bit + L5", "draft-ietf-tls-hybrid-design", 10, 0},
-  {0x1236, "P521ClassicMcEliece6688128", "PQ_HYBRID", 133+1044992, 66+32, 1, 1, "256-bit + L5", "draft-ietf-tls-hybrid-design", 10, 0},
-
-  // ========== Other/Experimental Groups ==========
-  // Brainpool curves (not typically used in TLS 1.3)
-  {0x001A, "brainpoolP256r1", "ECDHE", 65, 32, 0, 0, "128-bit", "RFC 7027", 0, 0},
-  {0x001B, "brainpoolP384r1", "ECDHE", 97, 48, 0, 0, "192-bit", "RFC 7027", 0, 0},
-  {0x001C, "brainpoolP512r1", "ECDHE", 133, 64, 0, 0, "256-bit", "RFC 7027", 0, 0},
-
-  // Terminator
-  {0x0000, NULL, NULL, 0, 0, 0, 0, NULL, NULL, 0, 0}
-};
-
-/* ****************************************** */
-
+/* The key_share groups are the supported groups: same registry */
 const char* ndpi_tls_key_share_group2str(u_int16_t group_id, char unknown_group[8]) {
-  u_int16_t i;
-
-  if(((group_id) & 0x0F0F) == 0x0A0A)
-    return("(GREASE)");
-
-  if ((group_id >= 0x002B && group_id <= 0x003F) ||  // Reserved ECDHE
-      (group_id >= 0x0105 && group_id <= 0x01FF)) {  // Reserved FFDHE
-    return("(Reserved)");
-  }
-
-  if (group_id >= 0xFE00 && group_id <= 0xFEFF) {
-    return("(Experimental/Private Use)");
-  }
-
-  for (i = 0; key_share_groups[i].name != NULL; i++) {
-    if (key_share_groups[i].id == group_id) {
-      return(key_share_groups[i].name);
-    }
-  }
-
-  ndpi_snprintf(unknown_group, 8, "0X%04X", group_id);
-  return(unknown_group);
+  return(ndpi_tls_supported_groups2str(group_id, unknown_group));
 }
 
 /* ****************************************** */
+
+/* 1 if the group is post-quantum (hybrid or ML-KEM only), 0 if classical, -1 if unknown */
 int ndpi_tls_key_share_group_is_pq(u_int16_t group_id) {
-  u_int16_t i;
+  if(tls_group_lookup(group_id) == NULL)
+    return(-1);
 
-  for(i = 0; key_share_groups[i].name != NULL; i++) {
-    if(key_share_groups[i].id == group_id)
-      return(key_share_groups[i].is_pqc);
-  }
-
-  return(-1); /* Unknown group: leave the negotiated result unclassified. */
+  return(((group_id >= 0x0200 && group_id <= 0x0202) /* MLKEM512, MLKEM768, MLKEM1024 */
+          || (group_id >= 0x11E9 && group_id <= 0x11EF) /* ML-KEM hybrids */
+          || (group_id == 0x6399) || (group_id == 0x639A) /* Kyber768 drafts */) ? 1 : 0);
 }
 
 /* ****************************************** */

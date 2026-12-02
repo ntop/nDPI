@@ -1742,6 +1742,8 @@ void process_ndpi_collected_info(struct ndpi_workflow * workflow, struct ndpi_fl
 	          flow->ndpi_flow->metadata.protos.tls_quic.ja3_server);
     flow->ssh_tls.server_unsafe_cipher = flow->ndpi_flow->metadata.protos.tls_quic.server_unsafe_cipher;
     flow->ssh_tls.server_cipher = flow->ndpi_flow->metadata.protos.tls_quic.server_cipher;
+    flow->ssh_tls.key_exchange_group = flow->ndpi_flow->metadata.protos.tls_quic.key_exchange_group;
+    flow->ssh_tls.key_exchange_signature = flow->ndpi_flow->metadata.protos.tls_quic.signature_algorithms;
 
     if(flow->ndpi_flow->metadata.protos.tls_quic.fingerprint_set) {
       memcpy(flow->ssh_tls.sha1_cert_fingerprint,

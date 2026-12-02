@@ -321,7 +321,7 @@ typedef struct ndpi_flow_info {
     } encrypted_ch;
 
     time_t notBefore, notAfter;
-    u_int16_t server_cipher;
+    u_int16_t server_cipher, key_exchange_group, key_exchange_signature;
     ndpi_cipher_weakness client_unsafe_cipher, server_unsafe_cipher;
 
     u_int32_t quic_version;
