@@ -1737,7 +1737,7 @@ struct ndpi_kerberos_metadata {
 
 struct ndpi_flow_tls_quic_core_struct {
   message_t message[2]; /* Directions */
-  u_int8_t certificate_processed:1, change_cipher_from_client:1, change_cipher_from_server:1, from_opportunistic_tls:1, from_rdp:1, alert:1, pad:2;
+  u_int8_t certificate_processed:1, change_cipher_from_client:1, change_cipher_from_server:1, from_opportunistic_tls:1, from_rdp:1, alert:1, from_openvpn:1, pad:1;
   struct tls_obfuscated_heuristic_state *obfuscated_heur_state;
   char *opaque; /* Plugin custom storage. If not NULL will be deleted automatically by ndpi_free_flow() */
 };
@@ -2119,6 +2119,9 @@ struct ndpi_flow_metadata_struct {
     u_int8_t ovpn_heur_opcode__codes[OPENVPN_HEUR_MAX_NUM_OPCODES];
     u_int8_t ovpn_heur_opcode__resets[2];
     u_int16_t ovpn_heur_opcode__missing_bytes[2];
+    u_int32_t ovpn_tls_last_message_id[2];
+    int8_t ovpn_tls_hmac_size[2];
+    u_int8_t ovpn_tls_state[2];
   } openvpn;
 
   struct {

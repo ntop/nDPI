@@ -76,6 +76,9 @@ union ndpi_ja_info {
 */
 
 #define NDPI_MAX_TLS_REQUEST_SIZE 10000
+#define TLS_RECORD_HEADER_LENGTH 5
+#define TLS_MAX_PLAINTEXT_FRAGMENT_LENGTH 16384 /* RFC 5246/RFC 8446 TLSPlaintext.length limit */
+#define NDPI_TLS_MAX_BUFFER_SIZE (4 * (TLS_RECORD_HEADER_LENGTH + TLS_MAX_PLAINTEXT_FRAGMENT_LENGTH))
 #define TLS_THRESHOLD             34387200 /* Threshold for certificate validity                                */
 #define TLS_LIMIT_DATE            1598918400 /* From 01/09/2020 TLS certificates lifespan is limited to 13 months */
 
@@ -486,10 +489,10 @@ static int ndpi_search_tls_memory(const u_int8_t *payload,
 	 message->buffer_len);
 #endif
 
-  if(message->buffer == NULL) {
-    /* Allocate buffer */
-    message->buffer_len = 2048, message->buffer_used = 0;
-    message->buffer = (u_int8_t*)ndpi_malloc(message->buffer_len);
+	if(message->buffer == NULL) {
+	  /* Allocate buffer */
+	  message->buffer_len = 2048, message->buffer_used = 0;
+	  message->buffer = (u_int8_t*)ndpi_malloc(message->buffer_len);
 
     if(message->buffer == NULL)
       return -1;
@@ -501,9 +504,14 @@ static int ndpi_search_tls_memory(const u_int8_t *payload,
 
   avail_bytes = message->buffer_len - message->buffer_used;
 
-  if(avail_bytes < payload_len) {
-    u_int new_len = message->buffer_len + payload_len - avail_bytes + 1;
-    void *newbuf  = ndpi_realloc(message->buffer, new_len);
+	if(message->buffer_used > (u_int32_t)NDPI_TLS_MAX_BUFFER_SIZE - (u_int32_t)payload_len)
+	  return -1;
+
+	if(avail_bytes < payload_len) {
+	  u_int new_len = message->buffer_len + payload_len - avail_bytes + 1;
+	  if(new_len > (u_int32_t)NDPI_TLS_MAX_BUFFER_SIZE)
+	    return -1;
+	  void *newbuf  = ndpi_realloc(message->buffer, new_len);
     if(!newbuf) return -1;
 
 #ifdef DEBUG_TLS_MEMORY
@@ -1499,40 +1507,40 @@ static int check_tls_type_and_version(const u_int8_t *buf, u_int16_t buf_len)
 
 /* **************************************** */
 
-int ndpi_search_tls_tcp_internal(struct ndpi_detection_module_struct *ndpi_struct,
-				 struct ndpi_flow_struct *flow,
-				 struct ndpi_flow_tls_quic_metadata_struct *tls) {
+static int ndpi_search_tls_payload_internal(struct ndpi_detection_module_struct *ndpi_struct,
+	                                            struct ndpi_flow_struct *flow,
+	                                            struct ndpi_flow_tls_quic_metadata_struct *tls,
+	                                            message_t *message,
+	                                            const u_int8_t *payload,
+	                                            u_int16_t payload_len,
+	                                            u_int32_t seq,
+	                                            u_int8_t retransmission) {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
   u_int8_t something_went_wrong = 0;
-  message_t *message;
   bool same_packet = false;
 
   __ndpi_unused_param(tls);
 
-  if(packet->tcp == NULL)
-    return 0; /* Error -> stop (this doesn't seem to be TCP) */
-
   /* This function is also called by "extra dissection" data path. Unfortunately,
      generic "extra function" code doesn't honour protocol bitmask.
      TODO: handle that in ndpi_main.c for all the protocols */
-  if(packet->payload_packet_len == 0 ||
-     packet->tcp_retransmission) {
+  if(payload_len == 0 || retransmission) {
 #ifdef DEBUG_TLS_MEMORY
     printf("[TLS Mem] Ack or retransmission %d/%d. Skip\n",
-           packet->payload_packet_len, packet->tcp_retransmission);
+           payload_len, retransmission);
 #endif
     return 1; /* Keep working */
   }
 
 #ifdef DEBUG_TLS_MEMORY
   printf("[TLS Mem] ndpi_search_tls_tcp() Processing new packet [payload_packet_len: %u][Dir: %u]\n",
-	 packet->payload_packet_len, packet->packet_direction);
+		 payload_len, packet->packet_direction);
 #endif
 
-  message = &flow->core.tls_quic.message[packet->packet_direction];
-  if(ndpi_search_tls_memory(packet->payload,
-			    packet->payload_packet_len, ntohl(packet->tcp->seq),
-			    message) == -1)
+
+  if(ndpi_search_tls_memory(payload,
+				    payload_len, seq,
+				    message) == -1)
     return 0; /* Error -> stop */
 
   while(!something_went_wrong) {
@@ -1800,7 +1808,29 @@ int ndpi_search_tls_tcp_internal(struct ndpi_detection_module_struct *ndpi_struc
 
 int ndpi_search_tls_tcp(struct ndpi_detection_module_struct *ndpi_struct,
                         struct ndpi_flow_struct *flow) {
-  return(ndpi_search_tls_tcp_internal(ndpi_struct, flow, &flow->metadata.protos.tls_quic));
+  struct ndpi_packet_struct *packet = &ndpi_struct->packet;
+
+  if(packet->tcp == NULL)
+    return 0;
+
+  return(ndpi_search_tls_payload_internal(ndpi_struct, flow,
+                                          &flow->metadata.protos.tls_quic,
+                                          &flow->core.tls_quic.message[packet->packet_direction],
+                                          packet->payload,
+                                          packet->payload_packet_len,
+                                          ntohl(packet->tcp->seq),
+                                          packet->tcp_retransmission));
+}
+
+int ndpi_search_tls_buffer(struct ndpi_detection_module_struct *ndpi_struct,
+                           struct ndpi_flow_struct *flow,
+                           struct ndpi_flow_tls_quic_metadata_struct *tls,
+                           message_t *message,
+                           const u_int8_t *payload,
+                           u_int16_t payload_len) {
+  return ndpi_search_tls_payload_internal(ndpi_struct, flow, tls, message,
+                                           payload, payload_len,
+                                           message->next_seq, 0);
 }
 
 /* **************************************** */
@@ -2160,7 +2190,7 @@ static void ndpi_int_tls_add_connection(struct ndpi_detection_module_struct *ndp
 
   if((flow->core.detected_protocol_stack[0] != NDPI_PROTOCOL_UNKNOWN) ||
      (flow->core.detected_protocol_stack[1] != NDPI_PROTOCOL_UNKNOWN)) {
-    if(!flow->core.extra_packets_func)
+    if(!flow->core.tls_quic.from_openvpn && !flow->core.extra_packets_func)
       tlsInitExtraPacketProcessing(ndpi_struct, flow);
 
     return;
@@ -2170,7 +2200,7 @@ static void ndpi_int_tls_add_connection(struct ndpi_detection_module_struct *ndp
 
   ndpi_set_detected_protocol(ndpi_struct, &flow->core, protocol, protocol, NDPI_CONFIDENCE_DPI);
   /* We don't want to ovewrite STUN extra dissection, if enabled */
-  if(!flow->core.extra_packets_func)
+  if(!flow->core.tls_quic.from_openvpn && !flow->core.extra_packets_func)
     tlsInitExtraPacketProcessing(ndpi_struct, flow);
 }
 
@@ -3987,10 +4017,10 @@ static void ndpi_search_tls_wrapper_internal(struct ndpi_detection_module_struct
      is always checked in "standard" data-path! */
 
   if(flow->core.tls_quic.obfuscated_heur_state == NULL) {
-    if(packet->udp != NULL || metadata->stun.maybe_dtls)
-      rc = ndpi_search_dtls_internal(ndpi_struct, flow, tls);
-    else
-      rc = ndpi_search_tls_tcp_internal(ndpi_struct, flow, tls);
+	    if(packet->udp != NULL || metadata->stun.maybe_dtls)
+	      rc = ndpi_search_dtls_internal(ndpi_struct, flow, tls);
+	    else
+	      rc = ndpi_search_tls_tcp(ndpi_struct, flow);
 
      /* We should check for this TLS heuristic if:
       * the feature is enabled
