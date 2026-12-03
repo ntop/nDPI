@@ -1311,6 +1311,8 @@ extern "C" {
   const char* ndpi_tls_supported_groups2str(u_int16_t group_id, char unknown_group[8]);
   const char* ndpi_tls_elliptic_curve_point_format2str(u_int16_t format_id, char unknown_group[8]);
   const char* ndpi_tls_key_share_group2str(u_int16_t group_id, char unknown_group[8]);
+  ndpi_kex_level ndpi_tls_group_kex_level(u_int16_t group_id);
+  const char* ndpi_kex_level2str(ndpi_kex_level level);
   const char* ndpi_tls_supported_version2str(u_int16_t version_id, char unknown_version[8]);
 
   bool ndpi_is_grease_value(u_int16_t value);

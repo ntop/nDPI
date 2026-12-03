@@ -3016,7 +3016,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
       if(!is_dtls && flow->metadata.protos.tls_quic.client_hello_processed &&
          flow->metadata.protos.tls_quic.ssl_version == 0x0304 &&
          ja.server.num_key_share_groups > 0 &&
-         ndpi_tls_key_share_group_is_pq(ja.server.key_share_group[0]) == 0) {
+         ndpi_tls_group_kex_level(ja.server.key_share_group[0]) == NDPI_KEX_LEVEL_CLASSICAL) {
         char risk_info[64];
         char unknown_group[8];
         snprintf(risk_info, sizeof(risk_info),

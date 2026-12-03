@@ -5962,6 +5962,7 @@ const char* ndpi_tls_signature_algo2str(u_int16_t algo_id, char unknown_algo[8])
 typedef struct {
   u_int16_t id;
   const char *name;
+  ndpi_kex_level level;
 } tls_group_info;
 
 /*
@@ -5969,70 +5970,70 @@ typedef struct {
   https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-8
 */
 static const tls_group_info tls_groups[] = {
-  { 0x0001, "sect163k1" },
-  { 0x0002, "sect163r1" },
-  { 0x0003, "sect163r2" },
-  { 0x0004, "sect193r1" },
-  { 0x0005, "sect193r2" },
-  { 0x0006, "sect233k1" },
-  { 0x0007, "sect233r1" },
-  { 0x0008, "sect239k1" },
-  { 0x0009, "sect283k1" },
-  { 0x000A, "sect283r1" },
-  { 0x000B, "sect409k1" },
-  { 0x000C, "sect409r1" },
-  { 0x000D, "sect571k1" },
-  { 0x000E, "sect571r1" },
-  { 0x000F, "secp160k1" },
-  { 0x0010, "secp160r1" },
-  { 0x0011, "secp160r2" },
-  { 0x0012, "secp192k1" },
-  { 0x0013, "secp192r1" },
-  { 0x0014, "secp224k1" },
-  { 0x0015, "secp224r1" },
-  { 0x0016, "secp256k1" },
-  { 0x0017, "secp256r1" },
-  { 0x0018, "secp384r1" },
-  { 0x0019, "secp521r1" },
-  { 0x001A, "brainpoolP256r1" },
-  { 0x001B, "brainpoolP384r1" },
-  { 0x001C, "brainpoolP512r1" },
-  { 0x001D, "x25519" },
-  { 0x001E, "x448" },
-  { 0x001F, "brainpoolP256r1tls13" },
-  { 0x0020, "brainpoolP384r1tls13" },
-  { 0x0021, "brainpoolP512r1tls13" },
-  { 0x0022, "GC256A" },
-  { 0x0023, "GC256B" },
-  { 0x0024, "GC256C" },
-  { 0x0025, "GC256D" },
-  { 0x0026, "GC512A" },
-  { 0x0027, "GC512B" },
-  { 0x0028, "GC512C" },
-  { 0x0029, "curveSM2" },
-  { 0x002A, "bign-curve256v1" },
-  { 0x002B, "bign-curve384v1" },
-  { 0x002C, "bign-curve512v1" },
-  { 0x0100, "ffdhe2048" },
-  { 0x0101, "ffdhe3072" },
-  { 0x0102, "ffdhe4096" },
-  { 0x0103, "ffdhe6144" },
-  { 0x0104, "ffdhe8192" },
-  { 0x0200, "MLKEM512" },
-  { 0x0201, "MLKEM768" },
-  { 0x0202, "MLKEM1024" },
-  { 0x11E9, "SecP256r1MLKEM512" },
-  { 0x11EA, "MLKEM512X25519" },
-  { 0x11EB, "SecP256r1MLKEM768" },
-  { 0x11EC, "X25519MLKEM768" },
-  { 0x11ED, "SecP384r1MLKEM1024" },
-  { 0x11EE, "curveSM2MLKEM768" },
-  { 0x11EF, "MLKEM1024X448" },
-  { 0x6399, "X25519Kyber768Draft00" },
-  { 0x639A, "SecP256r1Kyber768Draft00" },
-  { 0xFF01, "arbitrary_explicit_prime_curves" },
-  { 0xFF02, "arbitrary_explicit_char2_curves" },
-  { 0x0000, NULL }
+  { 0x0001, "sect163k1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0002, "sect163r1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0003, "sect163r2",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0004, "sect193r1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0005, "sect193r2",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0006, "sect233k1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0007, "sect233r1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0008, "sect239k1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0009, "sect283k1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x000A, "sect283r1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x000B, "sect409k1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x000C, "sect409r1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x000D, "sect571k1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x000E, "sect571r1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x000F, "secp160k1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0010, "secp160r1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0011, "secp160r2",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0012, "secp192k1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0013, "secp192r1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0014, "secp224k1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0015, "secp224r1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0016, "secp256k1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0017, "secp256r1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0018, "secp384r1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0019, "secp521r1",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x001A, "brainpoolP256r1",                   NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x001B, "brainpoolP384r1",                   NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x001C, "brainpoolP512r1",                   NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x001D, "x25519",                            NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x001E, "x448",                              NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x001F, "brainpoolP256r1tls13",              NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0020, "brainpoolP384r1tls13",              NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0021, "brainpoolP512r1tls13",              NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0022, "GC256A",                            NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0023, "GC256B",                            NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0024, "GC256C",                            NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0025, "GC256D",                            NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0026, "GC512A",                            NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0027, "GC512B",                            NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0028, "GC512C",                            NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0029, "curveSM2",                          NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x002A, "bign-curve256v1",                   NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x002B, "bign-curve384v1",                   NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x002C, "bign-curve512v1",                   NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0100, "ffdhe2048",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0101, "ffdhe3072",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0102, "ffdhe4096",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0103, "ffdhe6144",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0104, "ffdhe8192",                         NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0200, "MLKEM512",                          NDPI_KEX_LEVEL_PQ },
+  { 0x0201, "MLKEM768",                          NDPI_KEX_LEVEL_PQ },
+  { 0x0202, "MLKEM1024",                         NDPI_KEX_LEVEL_PQ },
+  { 0x11E9, "SecP256r1MLKEM512",                 NDPI_KEX_LEVEL_HYBRID },
+  { 0x11EA, "MLKEM512X25519",                    NDPI_KEX_LEVEL_HYBRID },
+  { 0x11EB, "SecP256r1MLKEM768",                 NDPI_KEX_LEVEL_HYBRID },
+  { 0x11EC, "X25519MLKEM768",                    NDPI_KEX_LEVEL_HYBRID },
+  { 0x11ED, "SecP384r1MLKEM1024",                NDPI_KEX_LEVEL_HYBRID },
+  { 0x11EE, "curveSM2MLKEM768",                  NDPI_KEX_LEVEL_HYBRID },
+  { 0x11EF, "MLKEM1024X448",                     NDPI_KEX_LEVEL_HYBRID },
+  { 0x6399, "X25519Kyber768Draft00",             NDPI_KEX_LEVEL_HYBRID },
+  { 0x639A, "SecP256r1Kyber768Draft00",          NDPI_KEX_LEVEL_HYBRID },
+  { 0xFF01, "arbitrary_explicit_prime_curves",   NDPI_KEX_LEVEL_CLASSICAL },
+  { 0xFF02, "arbitrary_explicit_char2_curves",   NDPI_KEX_LEVEL_CLASSICAL },
+  { 0x0000, NULL,                                NDPI_KEX_LEVEL_UNKNOWN }
 };
 
 /* ****************************************** */
@@ -6083,14 +6084,21 @@ const char* ndpi_tls_key_share_group2str(u_int16_t group_id, char unknown_group[
 
 /* ****************************************** */
 
-/* 1 if the group is post-quantum (hybrid or ML-KEM only), 0 if classical, -1 if unknown */
-int ndpi_tls_key_share_group_is_pq(u_int16_t group_id) {
-  if(tls_group_lookup(group_id) == NULL)
-    return(-1);
+ndpi_kex_level ndpi_tls_group_kex_level(u_int16_t group_id) {
+  const tls_group_info *group = tls_group_lookup(group_id);
 
-  return(((group_id >= 0x0200 && group_id <= 0x0202) /* MLKEM512, MLKEM768, MLKEM1024 */
-          || (group_id >= 0x11E9 && group_id <= 0x11EF) /* ML-KEM hybrids */
-          || (group_id == 0x6399) || (group_id == 0x639A) /* Kyber768 drafts */) ? 1 : 0);
+  return(group ? group->level : NDPI_KEX_LEVEL_UNKNOWN);
+}
+
+/* ****************************************** */
+
+const char* ndpi_kex_level2str(ndpi_kex_level level) {
+  switch(level) {
+  case NDPI_KEX_LEVEL_CLASSICAL: return("classical");
+  case NDPI_KEX_LEVEL_HYBRID:    return("hybrid");
+  case NDPI_KEX_LEVEL_PQ:        return("pq");
+  default:                       return("unknown");
+  }
 }
 
 /* ****************************************** */
