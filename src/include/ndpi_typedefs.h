@@ -1461,6 +1461,14 @@ typedef enum {
    ndpi_cipher_insecure = NDPI_CIPHER_INSECURE
 } ndpi_cipher_weakness;
 
+/* Post-quantum level of a key exchange: the order matters (a higher level is stronger) */
+typedef enum {
+  NDPI_KEX_LEVEL_UNKNOWN = 0, /* Not seen or not classified */
+  NDPI_KEX_LEVEL_CLASSICAL,   /* Breakable by a quantum computer (e.g. ECDHE, DH) */
+  NDPI_KEX_LEVEL_HYBRID,      /* Classical + post-quantum (e.g. X25519MLKEM768) */
+  NDPI_KEX_LEVEL_PQ           /* Post-quantum only (e.g. MLKEM768) */
+} ndpi_kex_level;
+
 #define MAX_NUM_TLS_SIGNATURE_ALGORITHMS 16
 #define MAX_NUM_DNS_RSP_ADDRESSES         8
 
