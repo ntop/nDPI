@@ -1311,7 +1311,11 @@ extern "C" {
   const char* ndpi_tls_supported_groups2str(u_int16_t group_id, char unknown_group[8]);
   const char* ndpi_tls_elliptic_curve_point_format2str(u_int16_t format_id, char unknown_group[8]);
   const char* ndpi_tls_key_share_group2str(u_int16_t group_id, char unknown_group[8]);
+  ndpi_kex_level ndpi_tls_group_kex_level(u_int16_t group_id);
+  const char* ndpi_kex_level2str(ndpi_kex_level level);
   const char* ndpi_tls_supported_version2str(u_int16_t version_id, char unknown_version[8]);
+
+  bool ndpi_is_grease_value(u_int16_t value);
 
   const char* ndpi_tunnel2str(ndpi_packet_tunnel tt);
   u_int16_t ndpi_guess_host_protocol_id(struct ndpi_detection_module_struct *ndpi_struct,
@@ -1325,6 +1329,19 @@ extern "C" {
   char* ndpi_ssl_version2str(char *buf, int buf_len,
                              u_int16_t version, u_int8_t *unknown_tls_version);
   char *ndpi_multimedia_flowtype2str(char *buf, int buf_len, u_int8_t m_types);
+
+  /* Kerberos */
+  const char *ndpi_kerberos_msg_type2str(u_int8_t msg_type);
+  const char *ndpi_kerberos_name_type2str(int32_t name_type);
+  const char *ndpi_kerberos_error2str(int32_t error_code);
+  const char *ndpi_kerberos_s4u2str(u_int8_t s4u);
+  int ndpi_kerberos_reply_ok(const struct ndpi_kerberos_metadata *krb);
+  const char *ndpi_kerberos_reply_error(const struct ndpi_kerberos_metadata *krb);
+  int ndpi_kerberos_client_name(const struct ndpi_kerberos_metadata *krb,
+                                char *buf, u_int buf_len);
+  /* Serialize the metadata (without opening/closing a block) */
+  int ndpi_kerberos2json(ndpi_serializer *serializer,
+                         const struct ndpi_kerberos_metadata *krb);
   char *ndpi_quic_version2str(char *buf, int buf_len, u_int32_t version);
   int ndpi_netbios_name_interpret(u_char *in, u_int in_len, u_char *out, u_int out_len);
   void ndpi_patchIPv6Address(char *str);
@@ -1447,13 +1464,16 @@ extern "C" {
   void ndpi_term_serializer(ndpi_serializer *serializer);
 
   /**
-   * Reset the serializer (cleanup the internal buffer to start a new serialization)
+   * Reset the serializer (cleanup the internal buffer to start a new serialization).
+   * Any snapshot taken before the reset is discarded, while the
+   * ndpi_serializer_skip_header() hint is preserved.
    * @param serializer The serializer handle
    */
   void ndpi_reset_serializer(ndpi_serializer *serializer);
 
   /**
-   * Hint to not create the header (used to avoid creating the header when not used)
+   * Hint to not create the header (used to avoid creating the header when not used).
+   * The hint is preserved across ndpi_reset_serializer().
    * @param serializer The serializer handle
    */
   void ndpi_serializer_skip_header(ndpi_serializer *serializer);
@@ -1982,6 +2002,7 @@ extern "C" {
   u_int32_t ndpi_rev_hash_string(const char *str);
   u_int32_t ndpi_hash_string_len(const char *str, u_int len);
   u_int32_t ndpi_murmur_hash(const char *str, u_int str_len);
+  u_int32_t ndpi_murmur_hash_seed(const char *str, u_int str_len, u_int seed);
 
   /* ******************************* */
 
@@ -2780,6 +2801,36 @@ extern "C" {
   float ndpi_tls_blocks_len_compare(struct ndpi_tls_block *a,
 				    struct ndpi_tls_block *b,
 				    u_int8_t num_tls_blocks);
+
+  /* ******************************
+
+     ASN.1 BER decoding
+
+     Only the low-tag-number form (tag number < 31) and definite lengths
+     (up to 4 length octets) are supported.
+
+     ****************************** */
+
+  /*
+    Decode the length octets.
+    Returns the length value or -1; *value_len is set to the number of length octets
+  */
+  int64_t ndpi_asn1_ber_decode_length(const unsigned char *payload, int payload_len,
+				      u_int16_t *value_len);
+  /*
+    Decode identifier and length octets.
+    Returns the number of header bytes or -1; the value might be longer than the buffer
+  */
+  int ndpi_asn1_ber_decode_header(const u_int8_t *buf, u_int32_t buf_len,
+				  u_int8_t *tag, u_int32_t *length);
+  /* Decode a whole TLV. Returns the number of bytes used by it or -1 */
+  int ndpi_asn1_ber_decode_tlv(const u_int8_t *buf, u_int32_t buf_len,
+			       struct ndpi_asn1_ber_tlv * const tlv);
+  /* Decode a TLV which must fill the entire buffer. Returns 0 or -1 */
+  int ndpi_asn1_ber_decode_single_tlv(const u_int8_t *buf, u_int32_t buf_len,
+				      struct ndpi_asn1_ber_tlv * const tlv);
+  /* Decode a buffer holding exactly one INTEGER (up to 4 bytes). Returns 0 or -1 */
+  int ndpi_asn1_ber_decode_int(const u_int8_t *buf, u_int32_t buf_len, int32_t * const out);
 
 #ifdef __cplusplus
 }

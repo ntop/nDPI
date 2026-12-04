@@ -21,10 +21,10 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - name: Set up Python 3.9
+      - name: Set up Python 3.14
         uses: actions/setup-python@v6
         with:
-          python-version: "3.9"
+          python-version: "3.14"
       - name: Install Ubuntu Prerequisites
         run: |
           sudo apt-get update
@@ -32,11 +32,11 @@ jobs:
       - name: Build nDPI library
         run: |
           ./autogen.sh && ./configure
-          make -j
+          make -j $(nproc)
           sudo make install
       - name: Generate Python bindings
         run: |
-          pip install --upgrade pip
+          pip install --upgrade pip setuptools
           pip install -r python/requirements.txt
           cd python
           python setup.py install
@@ -125,7 +125,7 @@ jobs:
       - name: Install Ubuntu Prerequisites (libpcre2)
         if: startsWith(matrix.os, 'ubuntu') && startsWith(matrix.pcre, '--with-pcre2')
         run: |
-          sudo apt-get install libpcre3-dev
+          sudo apt-get install libpcre2-dev
       - name: Install Ubuntu Prerequisites (maxminddb)
         if: startsWith(matrix.os, 'ubuntu') && startsWith(matrix.maxminddb, '--with-maxminddb')
         run: |
@@ -134,8 +134,8 @@ jobs:
         if: startsWith(matrix.os, 'ubuntu-22.04') && ! startsWith(matrix.compiler, 'cc')
         run: |
           # For gcc-4.9 (on ubuntu-22.04)
-          echo "deb http://dk.archive.ubuntu.com/ubuntu/ xenial main" | sudo tee -a /etc/apt/sources.list
-          echo "deb http://dk.archive.ubuntu.com/ubuntu/ xenial universe" | sudo tee -a /etc/apt/sources.list
+          echo "deb http://archive.ubuntu.com/ubuntu/ xenial main" | sudo tee -a /etc/apt/sources.list
+          echo "deb http://archive.ubuntu.com/ubuntu/ xenial universe" | sudo tee -a /etc/apt/sources.list
           sudo apt-key adv --keyserver keyserver.ubuntu.com --recv-keys 40976EAF437D05B5
           sudo apt-get update
           sudo apt-get install ${{ matrix.compiler }}
@@ -197,7 +197,7 @@ jobs:
         with:
           msystem: MINGW64
           update: true
-          install: git mingw-w64-x86_64-toolchain automake1.16 automake-wrapper autoconf libtool make mingw-w64-x86_64-json-c mingw-w64-x86_64-crt-git mingw-w64-x86_64-pcre mingw-w64-x86_64-libpcap parallel
+          install: git mingw-w64-x86_64-toolchain mingw-w64-x86_64-pkgconf automake1.16 automake-wrapper autoconf libtool make mingw-w64-x86_64-json-c mingw-w64-x86_64-crt-git mingw-w64-x86_64-pcre mingw-w64-x86_64-libpcap parallel
       - name: Configure nDPI on Windows msys2
         run: |
           msys2 -c './autogen.sh && ./configure --enable-option-checking=fatal --enable-debug-messages --disable-npcap'

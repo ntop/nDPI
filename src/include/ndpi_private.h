@@ -113,6 +113,7 @@ struct ndpi_packet_struct {
   struct ndpi_int_one_line_struct referer_line;
   struct ndpi_int_one_line_struct content_line;
   struct ndpi_int_one_line_struct content_disposition_line;
+  struct ndpi_int_one_line_struct transfer_encoding_line;
   struct ndpi_int_one_line_struct accept_line;
   struct ndpi_int_one_line_struct authorization_line;
   struct ndpi_int_one_line_struct user_agent_line;
@@ -160,35 +161,17 @@ typedef struct {
 
 struct ndpi_global_context {
 
-  /* LRU caches */
-
-  /* NDPI_PROTOCOL_OOKLA */
-  int ookla_cache_is_global;
-  struct ndpi_lru_cache *ookla_global_cache;
-
-  /* NDPI_PROTOCOL_BITTORRENT */
-  struct ndpi_lru_cache *bittorrent_global_cache;
-
-  /* NDPI_PROTOCOL_STUN and subprotocols */
-  struct ndpi_lru_cache *stun_global_cache;
-
-  /* NDPI_PROTOCOL_TLS and subprotocols */
-  struct ndpi_lru_cache *tls_cert_global_cache;
-
-  /* NDPI_PROTOCOL_MINING and subprotocols */
-  struct ndpi_lru_cache *mining_global_cache;
-
-  /* NDPI_PROTOCOL_MSTEAMS */
-  struct ndpi_lru_cache *msteams_global_cache;
-
-  /* FPC DNS cache */
-  struct ndpi_lru_cache *fpc_dns_global_cache;
-
-  /* Signal STUN cache */
-  struct ndpi_lru_cache *signal_global_cache;
+  /* LRU caches with global scope (indexed by lru_cache_type) */
+  struct ndpi_lru_cache *lru_global_caches[NDPI_LRUCACHE_MAX];
 };
 
 #define CFG_MAX_LEN	256
+
+struct ndpi_lru_cache_config {
+  int num_entries;
+  int ttl;
+  int scope;
+};
 
 
   /*
@@ -251,30 +234,7 @@ struct ndpi_detection_module_config_struct {
 
   /* LRU caches */
 
-  int ookla_cache_num_entries;
-  int ookla_cache_ttl;
-  int ookla_cache_scope;
-  int bittorrent_cache_num_entries;
-  int bittorrent_cache_ttl;
-  int bittorrent_cache_scope;
-  int stun_cache_num_entries;
-  int stun_cache_ttl;
-  int stun_cache_scope;
-  int tls_cert_cache_num_entries;
-  int tls_cert_cache_ttl;
-  int tls_cert_cache_scope;
-  int mining_cache_num_entries;
-  int mining_cache_ttl;
-  int mining_cache_scope;
-  int msteams_cache_num_entries;
-  int msteams_cache_ttl;
-  int msteams_cache_scope;
-  int fpc_dns_cache_num_entries;
-  int fpc_dns_cache_ttl;
-  int fpc_dns_cache_scope;
-  int signal_cache_num_entries;
-  int signal_cache_ttl;
-  int signal_cache_scope;
+  struct ndpi_lru_cache_config lru[NDPI_LRUCACHE_MAX];
 
   /* Protocols */
 
@@ -309,6 +269,7 @@ struct ndpi_detection_module_config_struct {
   int tls_subclassification_enabled;
   int tls_max_num_blocks_to_analyze;
   int tls_blocks_show_timing;
+  int tls_subclassification_by_ip;
   int quic_subclassification_enabled;
 
   int smtp_opportunistic_tls_enabled;
@@ -353,7 +314,15 @@ struct ndpi_detection_module_config_struct {
 
   int ookla_aggressiveness;
 
+  int powershell_aggressiveness;
+
   int zoom_max_packets_extra_dissection;
+
+  int smb_max_packets_extra_dissection;
+
+  int kerberos_max_packets_extra_dissection;
+
+  int dcerpc_max_packets_extra_dissection;
 
   int rtp_search_for_stun;
 
@@ -451,31 +420,10 @@ struct ndpi_detection_module_struct {
   /* NDPI_PROTOCOL_TINC */
   struct cache *tinc_cache;
 
-  /* NDPI_PROTOCOL_OOKLA */
-  struct ndpi_lru_cache *ookla_cache;
-
-  /* NDPI_PROTOCOL_SIGNAL */
-  struct ndpi_lru_cache *signal_cache;
-
-  /* NDPI_PROTOCOL_BITTORRENT */
-  struct ndpi_lru_cache *bittorrent_cache;
-
-  /* NDPI_PROTOCOL_STUN and subprotocols */
-  struct ndpi_lru_cache *stun_cache;
-
-  /* NDPI_PROTOCOL_TLS and subprotocols */
-  struct ndpi_lru_cache *tls_cert_cache;
-
-  /* NDPI_PROTOCOL_MINING and subprotocols */
-  struct ndpi_lru_cache *mining_cache;
-
-  /* NDPI_PROTOCOL_MSTEAMS */
-  struct ndpi_lru_cache *msteams_cache;
-
-  /* FPC DNS cache */
-  struct ndpi_lru_cache *fpc_dns_cache;
-
-  /* *** If you add a new LRU cache, please update lru_cache_type above! *** */
+  /* LRU caches (indexed by lru_cache_type). With global scope, the
+     pointer is shared with g_ctx->lru_global_caches[] and must not be
+     freed here */
+  struct ndpi_lru_cache *lru_caches[NDPI_LRUCACHE_MAX];
 
   u_int16_t *ndpi_to_user_proto_id; /* custom protocolId mapping */
   u_int16_t ndpi_to_user_proto_id_num_allocated;
@@ -683,12 +631,22 @@ int current_pkt_from_server_to_client(const struct ndpi_detection_module_struct 
 
 int ndpi_seen_flow_beginning(const struct ndpi_flow_struct *flow);
 
+/* Protobuf: shared with other dissectors (i.e. Meshtastic) */
+size_t ndpi_protobuf_dissect(unsigned char const * const buffer, size_t const size,
+                             size_t * const protobuf_elements,
+                             size_t * const protobuf_len_elements);
+
 void ndpi_set_detected_protocol(struct ndpi_detection_module_struct *ndpi_struct,
 				struct ndpi_flow_core_struct *core,
 				u_int16_t upper_detected_protocol,
 				u_int16_t lower_detected_protocol,
 				ndpi_confidence_t confidence);
 
+void ndpi_set_detected_protocol_internal(struct ndpi_detection_module_struct *ndpi_str,
+					 struct ndpi_flow_core_struct *core,
+					 u_int16_t upper_detected_protocol, u_int16_t lower_detected_protocol,
+					 ndpi_confidence_t confidence,
+					 bool update_stack);
 void reset_detected_protocol(struct ndpi_flow_struct *flow);
 
 void ndpi_set_detected_protocol_keeping_master(struct ndpi_detection_module_struct *ndpi_str,
@@ -712,14 +670,11 @@ void load_common_alpns(struct ndpi_detection_module_struct *ndpi_str);
 u_int8_t is_a_common_alpn(struct ndpi_detection_module_struct *ndpi_str,
 			    const char *alpn_to_check, u_int alpn_to_check_len);
 
-int64_t asn1_ber_decode_length(const unsigned char *payload, int payload_len,
-			       u_int16_t *value_len);
-
 u_int8_t ndpi_ips_match(u_int32_t src, u_int32_t dst,
 		   u_int32_t net, u_int32_t num_bits);
 
-u_int8_t ends_with(struct ndpi_detection_module_struct *ndpi_struct,
-                   char *str, char *ends);
+u_int8_t ndpi_ends_with(struct ndpi_detection_module_struct *ndpi_struct,
+			char *str, char *ends);
 
 u_int ndpi_search_tcp_or_udp_raw(struct ndpi_detection_module_struct *ndpi_struct,
 				 struct ndpi_flow_struct *flow,
@@ -1072,7 +1027,6 @@ void init_beckhoff_ads_dissector(struct ndpi_detection_module_struct *ndpi_struc
 void init_iso9506_1_mms_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_ieee_c37118_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_ethersbus_dissector(struct ndpi_detection_module_struct *ndpi_struct);
-void init_profinet_io_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_hislip_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_uftp_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_openflow_dissector(struct ndpi_detection_module_struct *ndpi_struct);
@@ -1111,6 +1065,7 @@ void init_iqiyi_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_egd_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_cod_mobile_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_freefire_dissector(struct ndpi_detection_module_struct *ndpi_struct);
+void init_powershell_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_zug_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_jrmi_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_ripe_atlas_dissector(struct ndpi_detection_module_struct *ndpi_struct);
@@ -1143,6 +1098,7 @@ void init_iris_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_yggdrasil_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_meshtastic_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_nebula_dissector(struct ndpi_detection_module_struct *ndpi_struct);
+void init_l2tp_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 
 enum cfg_param_type {
   CFG_PARAM_ENABLE_DISABLE = 0,

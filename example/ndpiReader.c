@@ -93,6 +93,7 @@ static u_int8_t undetected_flows_deleted = 0;
 static FILE *csv_fp                 = NULL; /**< for CSV export */
 static FILE *serialization_fp       = NULL; /**< for TLV,CSV,JSON export */
 static ndpi_serialization_format serialization_format = ndpi_serialization_format_unknown;
+static bool export_expired_flows = true;
 static char* domain_to_check = NULL;
 static char* domains_file_to_check = NULL;
 static char* ip_port_to_check = NULL;
@@ -1002,6 +1003,7 @@ static void help(u_int long_help) {
          "  -A                         | Dump internal statistics (LRU caches / Patricia trees / Ahocarasick automas / ...\n"
          "  -M                         | Memory allocation stats on data-path (only by the library).\n"
 	 "                             | It works only on single-thread configuration\n"
+         "  --disable-expired-flow-export | Disable expired-flow output (allows multiple threads)\n"
          "  --openvpn_heuristics       | Enable OpenVPN heuristics.\n"
          "                             | It is a shortcut to --cfg=openvpn,dpi.heuristics,0x01\n"
          "  --tls_heuristics           | Enable TLS heuristics.\n"
@@ -1045,9 +1047,9 @@ static void help(u_int long_help) {
   if(long_help) {
     printf("\n\n"
 	   "Size of nDPI Flow structure:      %u\n"
-           "Size of nDPI Flow protocol union: %zu\n",
+           "Size of nDPI Flow protocol union: %llu\n",
            ndpi_detection_get_sizeof_ndpi_flow_struct(),
-           sizeof(((struct ndpi_flow_struct *)0)->metadata.protos));
+           (unsigned long long)sizeof(((struct ndpi_flow_struct *)0)->metadata.protos));
 
     printf("\n\nnDPI supported protocols:\n");
     printf("%3s %8s %-26s %-10s %-8s %-21s %-18s %-31s %-31s %6s\n",
@@ -1074,6 +1076,7 @@ static void help(u_int long_help) {
 #define OPTLONG_VALUE_DOMAINS_FILE              3005
 #define OPTLONG_VALUE_RUN_TESTS                 3006
 #define OPTLONG_VALUE_FORCE_LICENSE_TYPE         3007
+#define OPTLONG_VALUE_DISABLE_EXPIRED_FLOW_EXPORT (OPTLONG_VALUE_FORCE_LICENSE_TYPE + 1)
 
 static struct option longopts[] = {
   /* mandatory extcap options */
@@ -1131,6 +1134,7 @@ static struct option longopts[] = {
   { "x-file", required_argument, NULL, OPTLONG_VALUE_DOMAINS_FILE},
   { "run-tests", no_argument, NULL, OPTLONG_VALUE_RUN_TESTS},
   { "force-license-type", required_argument, NULL, OPTLONG_VALUE_FORCE_LICENSE_TYPE},
+  { "disable-expired-flow-export", no_argument, NULL, OPTLONG_VALUE_DISABLE_EXPIRED_FLOW_EXPORT},
 
   {0, 0, 0, 0}
 };
@@ -1653,6 +1657,10 @@ static void parse_parameters(int argc, char **argv)
 	help(0);
 	exit(0);
       }
+      break;
+
+    case OPTLONG_VALUE_DISABLE_EXPIRED_FLOW_EXPORT:
+      export_expired_flows = false;
       break;
 
     case 'k':
@@ -2259,7 +2267,7 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
              ndpi_stack2str(ndpi_thread_info[thread_id].workflow->ndpi_struct,
                             s, buf2, sizeof(buf2)),
              ndpi_protocol2name(ndpi_thread_info[thread_id].workflow->ndpi_struct,
-                                flow->detected_protocol, buf1, sizeof(buf1)));
+                                flow->detected_protocol.proto, buf1, sizeof(buf1)));
     } else if(flow->detected_protocol.proto.master_protocol != NDPI_PROTOCOL_UNKNOWN) {
       if(s->protos[0] != flow->detected_protocol.proto.master_protocol ||
          s->protos[1] != flow->detected_protocol.proto.app_protocol) {
@@ -2267,7 +2275,7 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
                ndpi_stack2str(ndpi_thread_info[thread_id].workflow->ndpi_struct,
                               s, buf2, sizeof(buf2)),
                ndpi_protocol2name(ndpi_thread_info[thread_id].workflow->ndpi_struct,
-                                  flow->detected_protocol, buf1, sizeof(buf1)));
+                                  flow->detected_protocol.proto, buf1, sizeof(buf1)));
       }
     } else {
       if(s->protos[0] != flow->detected_protocol.proto.app_protocol) {
@@ -2275,7 +2283,7 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
                ndpi_stack2str(ndpi_thread_info[thread_id].workflow->ndpi_struct,
                               s, buf2, sizeof(buf2)),
                ndpi_protocol2name(ndpi_thread_info[thread_id].workflow->ndpi_struct,
-                                  flow->detected_protocol, buf1, sizeof(buf1)));
+                                  flow->detected_protocol.proto, buf1, sizeof(buf1)));
       }
     }
 #endif
@@ -2409,6 +2417,24 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
 		flow->kerberos.hostname,
 		flow->kerberos.username);
       }
+      if (flow->kerberos.hostname_truncated || flow->kerberos.domain_truncated ||
+	  flow->kerberos.username_truncated)
+	fprintf(out, "[Truncated:%s%s%s]",
+		flow->kerberos.domain_truncated ? " domain" : "",
+		flow->kerberos.hostname_truncated ? " hostname" : "",
+		flow->kerberos.username_truncated ? " username" : "");
+      if (flow->kerberos.name_type_found)
+	fprintf(out, "[Name type: %d (%s)]", flow->kerberos.name_type,
+		ndpi_kerberos_name_type2str(flow->kerberos.name_type));
+      if (ndpi_kerberos_s4u2str(flow->kerberos.s4u) != NULL)
+	fprintf(out, "[%s]", ndpi_kerberos_s4u2str(flow->kerberos.s4u));
+      if (flow->kerberos.req_msg_type != 0)
+	fprintf(out, "[Request: %s]", ndpi_kerberos_msg_type2str(flow->kerberos.req_msg_type));
+      if (flow->kerberos.rep_msg_type == 30 /* KRB-ERROR */)
+	fprintf(out, "[Response: %s (Error %d %s)]", ndpi_kerberos_msg_type2str(flow->kerberos.rep_msg_type),
+		flow->kerberos.error_code, ndpi_kerberos_error2str(flow->kerberos.error_code));
+      else if (ndpi_kerberos_reply_ok(&flow->kerberos))
+	fprintf(out, "[Response: %s (OK)]", ndpi_kerberos_msg_type2str(flow->kerberos.rep_msg_type));
       break;
 
     case INFO_SOFTETHER:
@@ -2614,6 +2640,8 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
     if(flow->risk) {
       u_int i;
       u_int16_t cli_score, srv_score;
+      char risk_info[512];
+
       fprintf(out, "[Risk: ");
 
       for(i=0; i<NDPI_MAX_RISK; i++)
@@ -2624,8 +2652,8 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
 
       fprintf(out, "[Risk Score: %u]", ndpi_risk2score(flow->risk, &cli_score, &srv_score));
 
-      if(flow->risk_str)
-	fprintf(out, "[Risk Info: %s]", flow->risk_str);
+      if(reader_flow_risk_info(flow, risk_info, sizeof(risk_info)))
+        fprintf(out, "[Risk Info: %s]", risk_info);
     }
 
     if(flow->ndpi_client_fingerprint)
@@ -2634,8 +2662,12 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
     if(flow->ndpi_server_fingerprint)
       fprintf(out, "[nDPI Srv Fingerprint: %s]", flow->ndpi_server_fingerprint);
 
-    if(flow->tcp_fingerprint)
-      fprintf(out, "[TCP Fingerprint: %s]", flow->tcp_fingerprint);
+    if(flow->tcp_fingerprint) {
+      fprintf(out, "[TCP Fingerprint: %s][MSS: %u]", flow->tcp_fingerprint, flow->tcp_mss);
+
+      if(flow->tcp_fastopen)
+	fprintf(out, "[TFO: %s]", (flow->tcp_fastopen == 1) ? "cookie request" : "cookie");
+    }
 
     if(flow->ssh_tls.ssl_version != 0) fprintf(out, "[%s]", ndpi_ssl_version2str(buf_ver, sizeof(buf_ver),
 										 flow->ssh_tls.ssl_version, &known_tls));
@@ -2648,10 +2680,9 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
     if(flow->ssh_tls.ja4_client[0] != '\0') fprintf(out, "[JA4: %s%s]", flow->ssh_tls.ja4_client,
 						    print_cipher(flow->ssh_tls.client_unsafe_cipher));
 
-    if(flow->ssh_tls.ja5_client[0] != '\0') fprintf(out, "[JA5: %s%s]", flow->ssh_tls.ja5_client,
-						    print_cipher(flow->ssh_tls.client_unsafe_cipher));
-
     if(flow->ssh_tls.ja4_client_raw != NULL) fprintf(out, "[JA4_r: %s]", flow->ssh_tls.ja4_client_raw);
+
+    if(flow->ssh_tls.tlsfp_client[0] != '\0') fprintf(out, "[TLS-C: %s]", flow->ssh_tls.tlsfp_client);
 
     if(flow->ssh_tls.server_info[0] != '\0') fprintf(out, "[Server: %s]", flow->ssh_tls.server_info);
 
@@ -2701,6 +2732,18 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
     if(flow->ssh_tls.server_cipher != '\0')
       fprintf(out, "[Cipher: %s]", ndpi_cipher2str(flow->ssh_tls.server_cipher, unknown_cipher));
 
+    if(flow->ssh_tls.key_exchange_group != 0) {
+      char unknown_group[8];
+
+      fprintf(out, "[Key Exchange Group: %s]", ndpi_tls_supported_groups2str(flow->ssh_tls.key_exchange_group, unknown_group));
+    }
+
+    if(flow->ssh_tls.key_exchange_signature != 0) {
+      char unknown_algo[8];
+
+      fprintf(out, "[Key Exchange Signature: %s]", ndpi_tls_signature_algo2str(flow->ssh_tls.key_exchange_signature, unknown_algo));
+    }
+
     if(flow->bittorent_hash != NULL) fprintf(out, "[BT Hash: %s]", flow->bittorent_hash);
     if(flow->dhcp_fingerprint != NULL) fprintf(out, "[DHCP Fingerprint: %s]", flow->dhcp_fingerprint);
     if(flow->dhcp_class_ident) fprintf(out, "[DHCP Class Ident: %s]",
@@ -2724,8 +2767,8 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
 
       for(i=0; i<flow->tls.num_blocks; i++)
 	fprintf(out, "%s%s=%d", (i > 0) ? "," : "",
-		ndpi_print_encoded_tls_block_type(flow->tls.blocks[i].block_type, true),
-		flow->tls.blocks[i].len);
+		ndpi_print_encoded_tls_block_type(flow->tls.blocks[i].core.block_type, true),
+		flow->tls.blocks[i].core.len);
 
       fprintf(out, "][%s]", enc ? (char*)enc : "");
 
@@ -2749,8 +2792,8 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
 
 static void printFlowSerialized(struct ndpi_flow_info *flow)
 {
-  char *json_str = NULL;
-  u_int32_t json_str_len = 0;
+  char *serialized_data = NULL;
+  u_int32_t serialized_data_len = 0;
   ndpi_serializer * const serializer = &flow->ndpi_flow_serializer;
   //float data_ratio = ndpi_data_ratio(flow->src2dst_bytes, flow->dst2src_bytes);
   double f = (double)flow->first_seen_ms, l = (double)flow->last_seen_ms;
@@ -2873,14 +2916,25 @@ static void printFlowSerialized(struct ndpi_flow_info *flow)
 			       sprint_bin(buf, sizeof(buf), &flow->payload_len_bin, ",", true));
   ndpi_serialize_end_of_block(serializer);
 
-  json_str = ndpi_serializer_get_buffer(serializer, &json_str_len);
-  if (json_str == NULL || json_str_len == 0)
+  if(serialization_format == ndpi_serialization_format_tlv &&
+     ndpi_serialize_end_of_record(serializer) != 0) {
+    fprintf(stderr, "ERROR: unable to terminate TLV flow record\n");
+    exit(EXIT_FAILURE);
+  }
+
+  serialized_data = ndpi_serializer_get_buffer(serializer, &serialized_data_len);
+  if (serialized_data == NULL || serialized_data_len == 0)
     {
       printf("ERROR: nDPI serialization failed\n");
-      exit(-1);
+      exit(EXIT_FAILURE);
     }
 
-  fprintf(serialization_fp, "%.*s\n", (int)json_str_len, json_str);
+  if(fwrite(serialized_data, 1, serialized_data_len, serialization_fp) != serialized_data_len ||
+     (serialization_format != ndpi_serialization_format_tlv &&
+      fputc('\n', serialization_fp) == EOF)) {
+    fprintf(stderr, "ERROR: unable to write serialized flow\n");
+    exit(EXIT_FAILURE);
+  }
 }
 
 /* ********************************** */
@@ -3397,6 +3451,14 @@ static void node_idle_scan_walker(const void *node, ndpi_VISIT which, int depth,
       if(verbose == 3)
         port_stats_walker(node, which, depth, user_data);
 
+      /* Export through the configured per-flow outputs before freeing the flow. */
+      if(export_expired_flows) {
+        printFlow(flow->flow_id + 1, flow, thread_id);
+        if(serialization_fp != NULL &&
+           serialization_format != ndpi_serialization_format_unknown)
+          printFlowSerialized(flow);
+      }
+
       if((flow->detected_protocol.proto.app_protocol == NDPI_PROTOCOL_UNKNOWN) && !undetected_flows_deleted)
         undetected_flows_deleted = 1;
 
@@ -3754,6 +3816,27 @@ static int hash_stats_sort_to_print(void *_a, void *_b) {
   return (b->occurency - a->occurency);
 }
 
+/* Sort the "JA Host Stats" table. It used to be printed by walking the hash table
+   directly, i.e. in the order in which hosts happened to be added, which is not
+   stable across architectures: hosts with the same number of fingerprints swapped
+   places on big-endian hosts, so the dump (and its test expectation) was
+   byte-order dependent. Sort by number of client (JA4C) fingerprints, decreasing,
+   then by IP address, so the output is the same everywhere. */
+static int jaHostStatsSort_cmp(void *_a, void *_b) {
+  ndpi_host_ja_fingerprints *a = (ndpi_host_ja_fingerprints*)_a;
+  ndpi_host_ja_fingerprints *b = (ndpi_host_ja_fingerprints*)_b;
+  int rc, a_num, b_num;
+
+  a_num = (int)HASH_COUNT(a->host_client_info_hasht);
+  b_num = (int)HASH_COUNT(b->host_client_info_hasht);
+
+  if((rc = (b_num - a_num)) != 0) return(rc);
+
+  if(a->ip_string == NULL) return(b->ip_string == NULL ? 0 : 1);
+  if(b->ip_string == NULL) return(-1);
+  return(strcmp(a->ip_string, b->ip_string));
+}
+
 /* *********************************************** */
 
 static void printFlowsStats() {
@@ -3940,6 +4023,8 @@ static void printFlowsStats() {
         ndpi_ja_fingerprints_host *tmp3 = NULL;
         ndpi_ip_dns *innerHashEl = NULL;
         ndpi_ip_dns *tmp4 = NULL;
+
+        HASH_SORT(jaByHostsHashT, jaHostStatsSort_cmp);
 
         if(verbose == 2) {
           /* for each host the number of flow with a ja4c fingerprint is printed */
@@ -4678,34 +4763,15 @@ static void printResults(u_int64_t processing_time_usec, u_int64_t setup_time_us
 	       (long long unsigned int)cumulative_stats.num_dissector_calls,
 	       cumulative_stats.num_dissector_calls / (float)cumulative_stats.ndpi_flow_count);
 
-      printf("\tLRU cache ookla:      %llu/%llu/%llu (insert/search/found)\n",
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_OOKLA].n_insert,
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_OOKLA].n_search,
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_OOKLA].n_found);
-      printf("\tLRU cache bittorrent: %llu/%llu/%llu (insert/search/found)\n",
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_BITTORRENT].n_insert,
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_BITTORRENT].n_search,
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_BITTORRENT].n_found);
-      printf("\tLRU cache stun:       %llu/%llu/%llu (insert/search/found)\n",
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_STUN].n_insert,
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_STUN].n_search,
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_STUN].n_found);
-      printf("\tLRU cache tls_cert:   %llu/%llu/%llu (insert/search/found)\n",
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_TLS_CERT].n_insert,
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_TLS_CERT].n_search,
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_TLS_CERT].n_found);
-      printf("\tLRU cache mining:     %llu/%llu/%llu (insert/search/found)\n",
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_MINING].n_insert,
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_MINING].n_search,
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_MINING].n_found);
-      printf("\tLRU cache msteams:    %llu/%llu/%llu (insert/search/found)\n",
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_MSTEAMS].n_insert,
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_MSTEAMS].n_search,
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_MSTEAMS].n_found);
-      printf("\tLRU cache fpc_dns:    %llu/%llu/%llu (insert/search/found)\n",
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_FPC_DNS].n_insert,
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_FPC_DNS].n_search,
-	     (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_FPC_DNS].n_found);
+      for(i = 0; i < NDPI_LRUCACHE_MAX; i++) {
+        char name[32];
+
+        snprintf(name, sizeof(name), "%s:", ndpi_lru_cache_idx_to_name(i));
+        printf("\tLRU cache %-12s%llu/%llu/%llu (insert/search/found)\n", name,
+               (long long unsigned int)cumulative_stats.lru_stats[i].n_insert,
+               (long long unsigned int)cumulative_stats.lru_stats[i].n_search,
+               (long long unsigned int)cumulative_stats.lru_stats[i].n_found);
+      }
 
       printf("\tAutoma host:          %llu/%llu (search/found)\n",
 	     (long long unsigned int)cumulative_stats.automa_stats[NDPI_AUTOMA_HOST].n_search,
@@ -4812,34 +4878,15 @@ static void printResults(u_int64_t processing_time_usec, u_int64_t setup_time_us
 		(long long unsigned int)cumulative_stats.num_dissector_calls,
 		cumulative_stats.num_dissector_calls / (float)cumulative_stats.ndpi_flow_count);
 
-      fprintf(results_file, "LRU cache ookla:      %llu/%llu/%llu (insert/search/found)\n",
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_OOKLA].n_insert,
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_OOKLA].n_search,
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_OOKLA].n_found);
-      fprintf(results_file, "LRU cache bittorrent: %llu/%llu/%llu (insert/search/found)\n",
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_BITTORRENT].n_insert,
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_BITTORRENT].n_search,
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_BITTORRENT].n_found);
-      fprintf(results_file, "LRU cache stun:       %llu/%llu/%llu (insert/search/found)\n",
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_STUN].n_insert,
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_STUN].n_search,
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_STUN].n_found);
-      fprintf(results_file, "LRU cache tls_cert:   %llu/%llu/%llu (insert/search/found)\n",
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_TLS_CERT].n_insert,
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_TLS_CERT].n_search,
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_TLS_CERT].n_found);
-      fprintf(results_file, "LRU cache mining:     %llu/%llu/%llu (insert/search/found)\n",
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_MINING].n_insert,
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_MINING].n_search,
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_MINING].n_found);
-      fprintf(results_file, "LRU cache msteams:    %llu/%llu/%llu (insert/search/found)\n",
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_MSTEAMS].n_insert,
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_MSTEAMS].n_search,
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_MSTEAMS].n_found);
-      fprintf(results_file, "LRU cache fpc_dns:    %llu/%llu/%llu (insert/search/found)\n",
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_FPC_DNS].n_insert,
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_FPC_DNS].n_search,
-	      (long long unsigned int)cumulative_stats.lru_stats[NDPI_LRUCACHE_FPC_DNS].n_found);
+      for(i = 0; i < NDPI_LRUCACHE_MAX; i++) {
+        char name[32];
+
+        snprintf(name, sizeof(name), "%s:", ndpi_lru_cache_idx_to_name(i));
+        fprintf(results_file, "LRU cache %-12s%llu/%llu/%llu (insert/search/found)\n", name,
+                (long long unsigned int)cumulative_stats.lru_stats[i].n_insert,
+                (long long unsigned int)cumulative_stats.lru_stats[i].n_search,
+                (long long unsigned int)cumulative_stats.lru_stats[i].n_found);
+      }
 
       fprintf(results_file, "Automa host:          %llu/%llu (search/found)\n",
 	      (long long unsigned int)cumulative_stats.automa_stats[NDPI_AUTOMA_HOST].n_search,
@@ -5310,10 +5357,8 @@ static void ndpi_process_packet(u_char *args,
     trailer->flow_risk = htonl64(flow_risk);
     trailer->flow_score = htons(ndpi_risk2score(flow_risk, &cli_score, &srv_score));
     trailer->flow_risk_info_len = ntohs(WIRESHARK_FLOW_RISK_INFO_SIZE);
-    if(flow && flow->risk_str) {
-      strncpy(trailer->flow_risk_info, flow->risk_str, sizeof(trailer->flow_risk_info) - 1);
-      trailer->flow_risk_info[sizeof(trailer->flow_risk_info) - 1] = '\0';
-    }
+    if(flow)
+      reader_flow_risk_info(flow, trailer->flow_risk_info, sizeof(trailer->flow_risk_info));
     trailer->proto.master_protocol = htons(p.proto.master_protocol), trailer->proto.app_protocol = htons(p.proto.app_protocol);
     ndpi_protocol2name(ndpi_thread_info[thread_id].workflow->ndpi_struct, p.proto, trailer->name, sizeof(trailer->name));
 
@@ -5622,6 +5667,10 @@ void test_lib() {
 #endif
 
     cap = openPcapFileOrDevice(thread_id, (const u_char*)_pcap_file[thread_id]);
+    if(export_expired_flows && num_threads > 1) {
+      fprintf(stderr, "Error: expired-flow export requires a single thread; use --disable-expired-flow-export to use multiple threads.\n");
+      exit(EXIT_FAILURE);
+    }
     setupDetection(thread_id, cap, g_ctx);
   }
 

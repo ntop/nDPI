@@ -196,6 +196,7 @@ typedef enum {
   NDPI_SLOW_DOS,
   NDPI_NON_PQC,                /* Set in case an encryped traffic stream does not comply with post-quantum encryotion */
   NDPI_AI_INFERENCE_TRAFFIC,
+  NDPI_NON_PQC_FLOW,            /* TLS flow negotiated a non-post-quantum key-exchange group */
 
   /* Before allocating a new risk here, check if there are FREE entries above */
 
@@ -750,6 +751,17 @@ typedef enum {
 	      NDPI_HTTP_METHOD_PROPPATCH,
 } ndpi_http_method;
 
+/*
+  Kerberos S4U (MS-SFU): a service requests a ticket on behalf of a user. The
+  client name of the reply is the user, but the client of the flow is the
+  service
+*/
+typedef enum {
+  NDPI_KERBEROS_S4U_NONE = 0,
+  NDPI_KERBEROS_S4U2SELF,  /* TGS-REQ with PA-FOR-USER or PA-S4U-X509-USER */
+  NDPI_KERBEROS_S4U2PROXY, /* TGS-REQ with the cname-in-addl-tkt option (constrained delegation) */
+} ndpi_kerberos_s4u;
+
 typedef enum {
   NDPI_PTREE_RISK_MASK = 0,
   NDPI_PTREE_RISK_MASK6,
@@ -799,16 +811,22 @@ struct ndpi_str_hash_stats {
   u_int64_t n_found;
 };
 
+/*
+  To add a new LRU cache:
+   * add a new entry here (append only: values are part of the API)
+   * add its name in ndpi_lru_cache_idx_to_name()
+   * add its "lru.<name>.{size,ttl,scope}" options in ndpi_config.c
+*/
 typedef enum {
-  NDPI_LRUCACHE_OOKLA = 0,
-  NDPI_LRUCACHE_BITTORRENT,
-  NDPI_LRUCACHE_STUN,
-  NDPI_LRUCACHE_TLS_CERT,
-  NDPI_LRUCACHE_MINING,
-  NDPI_LRUCACHE_MSTEAMS,
-  NDPI_LRUCACHE_FPC_DNS, /* FPC DNS cache */
-  NDPI_LRUCACHE_SIGNAL,
-  NDPI_LRUCACHE_MAX	/* Last one! */
+  NDPI_LRUCACHE_OOKLA = 0,	/* NDPI_PROTOCOL_OOKLA */
+  NDPI_LRUCACHE_BITTORRENT,	/* NDPI_PROTOCOL_BITTORRENT */
+  NDPI_LRUCACHE_STUN,		/* NDPI_PROTOCOL_STUN and subprotocols */
+  NDPI_LRUCACHE_TLS_CERT,	/* NDPI_PROTOCOL_TLS and subprotocols */
+  NDPI_LRUCACHE_MINING,		/* NDPI_PROTOCOL_MINING and subprotocols */
+  NDPI_LRUCACHE_MSTEAMS,	/* NDPI_PROTOCOL_MSTEAMS */
+  NDPI_LRUCACHE_FPC_DNS,	/* FPC DNS cache */
+  NDPI_LRUCACHE_SIGNAL,		/* NDPI_PROTOCOL_SIGNAL (on top of STUN) */
+  NDPI_LRUCACHE_MAX		/* Last one! */
 } lru_cache_type;
 
 typedef enum {
@@ -880,9 +898,13 @@ typedef enum {
   tls_heartbeat,
 } ndpi_tls_block_type;
 
-struct ndpi_tls_block {
+struct ndpi_tls_block_core {
   u_int8_t block_type /* ndpi_tls_block_type */;
   int16_t len; /* + = src->dst, - = dst->src */
+};
+
+struct ndpi_tls_block {
+  struct ndpi_tls_block_core core;
   /* Optional, leave it at the end */
   u_int8_t same_pkt:1, _unused:7;
   u_int16_t msec_delta; /* Used to store protocol_id in ja4 hash */
@@ -891,12 +913,11 @@ struct ndpi_tls_block {
 typedef enum {
   ndpi_os_unknown     = 0,
   ndpi_os_windows     = 1,
-  ndpi_os_macos       = 2,
-  ndpi_os_ios_ipad_os = 3,
-  ndpi_os_android     = 4,
-  ndpi_os_linux       = 5,
-  ndpi_os_freebsd     = 6,
-  ndpi_os_MAX_OS      = 7 /* Keep it as last */
+  ndpi_os_apple       = 2, /* macOS / iPadOS / iOS */
+  ndpi_os_android     = 3,
+  ndpi_os_linux       = 4,
+  ndpi_os_freebsd     = 5,
+  ndpi_os_MAX_OS      = 6 /* Keep it as last */
 } ndpi_os;
 
 struct ndpi_flow_tcp_struct {
@@ -912,7 +933,7 @@ struct ndpi_flow_tcp_struct {
   u_int8_t cli2srv_tcp_flags, srv2cli_tcp_flags;
 
   /* **** Protocols **** */
-  
+
   /* NDPI_PROTOCOL_MAIL_SMTP */
   /* NDPI_PROTOCOL_MAIL_POP */
   /* NDPI_PROTOCOL_MAIL_IMAP */
@@ -1003,11 +1024,16 @@ struct ndpi_flow_tcp_struct {
   /* NDPI_PROTOCOL_RDP */
   u_int8_t rdp_protocol_detected:1;
 
+  /* NDPI_PROTOCOL_MQTT */
+  u_int8_t mqtt_weak_match:1;
+
   /* Reserved for future use */
   u_int64_t reserved:21;
 
   char *fingerprint, *fingerprint_raw;
   ndpi_os os_hint;
+  u_int16_t mss;     /* MSS of the fingerprinted SYN (0 = no MSS option) */
+  u_int8_t fastopen; /* TCP Fast Open: 0 = none, 1 = cookie request, 2 = cookie */
 };
 
 /* ************************************************** */
@@ -1435,6 +1461,14 @@ typedef enum {
    ndpi_cipher_insecure = NDPI_CIPHER_INSECURE
 } ndpi_cipher_weakness;
 
+/* Post-quantum level of a key exchange: the order matters (a higher level is stronger) */
+typedef enum {
+  NDPI_KEX_LEVEL_UNKNOWN = 0, /* Not seen or not classified */
+  NDPI_KEX_LEVEL_CLASSICAL,   /* Breakable by a quantum computer (e.g. ECDHE, DH) */
+  NDPI_KEX_LEVEL_HYBRID,      /* Classical + post-quantum (e.g. X25519MLKEM768) */
+  NDPI_KEX_LEVEL_PQ           /* Post-quantum only (e.g. MLKEM768) */
+} ndpi_kex_level;
+
 #define MAX_NUM_TLS_SIGNATURE_ALGORITHMS 16
 #define MAX_NUM_DNS_RSP_ADDRESSES         8
 
@@ -1470,6 +1504,11 @@ struct ndpi_metadata_monitoring {
       ndpi_address_port response_origin;
       ndpi_address_port other_address;
     } dtls_stun_rtp;
+
+    struct {
+      u_int8_t num_blocks;
+      struct ndpi_tls_block_core blocks[MAX_NUM_TLS_MONITORED_BLOCKS];
+    } tls_quic;
   } protos;
 };
 
@@ -1558,6 +1597,7 @@ typedef struct {
   u_int8_t has_snapshot;
   u_int8_t multiline_json_array;
   u_int8_t inner_json;
+  u_int8_t skip_header;
   ndpi_private_serializer_status snapshot;
 } ndpi_private_serializer;
 
@@ -1633,10 +1673,18 @@ typedef struct {
 
 #define OPENVPN_HEUR_MAX_NUM_OPCODES 4
 
+struct ndpi_ipsec_tranform {
+  u_int8_t  transform_type;
+  u_int16_t transform_id;
+};
+
+#define MAX_NUM_TRANSFORMS 16
+
 /* Per-proposal crypto algorithm selection from an IKEv2 SA payload (RFC 7296 §3.3) */
 struct ndpi_ipsec_proposal {
   u_int8_t  proto_id;        /* 1=IKE, 2=AH, 3=ESP */
   u_int8_t  num_transforms;
+  struct ndpi_ipsec_tranform transforms[MAX_NUM_TRANSFORMS];
   u_int16_t encr_alg;        /* Encryption algorithm transform ID */
   u_int16_t encr_key_bits;   /* Key length attribute in bits (0 if not present) */
   u_int16_t prf_alg;         /* Pseudo-random function transform ID */
@@ -1650,7 +1698,7 @@ struct ndpi_ipsec_proposal {
 struct ndpi_ipsec_details {
   u_int8_t version;             /* Version: major (upper 4 bits) and minor (lower 4 bits) */
   u_int8_t exchange_type;       /* IKEv2 exchange type (34=SA_INIT, 35=IKE_AUTH, ...) */
-  struct ndpi_ipsec_proposal proposal[2];
+  struct ndpi_ipsec_proposal proposal[2]; /* [0]=IKEV2_REQUEST_PROPOSAL, [1]=IKEV2_RESPONSE_PROPOSAL */
 };
 
 /* ************************ */
@@ -1664,6 +1712,25 @@ struct ndpi_flow_struct_dns_metadata {
   u_int32_t rsp_addr_ttl[MAX_NUM_DNS_RSP_ADDRESSES];
   char geolocation_iata_code[4];
   char ptr_domain_name[64 /* large enough but smaller than { } tls */];
+};
+
+/* ************************ */
+
+struct ndpi_smb_metadata {
+  char *filename;
+};
+
+/* ************************ */
+
+struct ndpi_kerberos_metadata {
+  /* Lowercase (ASCII only), UTF-8 */
+  char hostname[64], domain[64], username[96];
+  u_int8_t req_msg_type, rep_msg_type;
+  u_int8_t name_type_found:1, /* name_type is valid */
+    hostname_truncated:1, domain_truncated:1, username_truncated:1, _pad:4;
+  u_int8_t s4u; /* ndpi_kerberos_s4u, of the request */
+  int32_t error_code; /* Valid only if rep_msg_type is KRB-ERROR (30) */
+  int32_t name_type; /* Of the client name (e.g. 1 principal, 2 service, 10 enterprise) */
 };
 
 /* ************************ */
@@ -1738,7 +1805,7 @@ struct ndpi_flow_core_struct {
 
   struct ndpi_dns_tcp_reasm_state *dns_tcp_reasm; /* TCP DNS reassembly */
   struct ndpi_dcerpc_tcp_reasm_state *dcerpc_tcp_reasm; /* TCP DCERPC reassembly */
-  
+
   /* General purpose field used to save mainly hostname/SNI information.
    * In details it used for: MGCP, COLLECTD, DNS, SSDP and NETBIOS name, HTTP, MUNIN and DHCP hostname,
    * WHOIS request, TLS/QUIC server name, XIAOMI domain and STUN realm.
@@ -1752,7 +1819,7 @@ struct ndpi_flow_core_struct {
     TLS-based hence that will mess around with it
   */
   struct ndpi_flow_tls_quic_core_struct tls_quic;
-  
+
   /* Flow payload */
   u_int16_t flow_payload_len;
   char *flow_payload;
@@ -1763,11 +1830,14 @@ struct ndpi_flow_core_struct {
 struct ndpi_flow_tls_quic_metadata_struct {
   char *server_names, *advertised_alpns, *negotiated_alpn, *tls_supported_versions, *issuerDN, *subjectDN;
   u_int32_t notBefore, notAfter;
-  char ja3_server[33], ja4_client[37], ja4_ndpi_client[37], ja5_client[50], *ja4_client_raw;
+  char ja3_server[33], ja4_client[37], ja4_ndpi_client[37], *ja4_client_raw;
+  char tlsfp_client[50]; /* nDPI TLS client fingerprint */
   u_int16_t server_cipher;
+  u_int16_t key_exchange_group; /* ServerHello key_share (TLS 1.3) or ServerKeyExchange curve (TLS <= 1.2) */
   u_int8_t sha1_certificate_fingerprint[20];
   u_int8_t client_hello_processed:1, ch_direction:1, subprotocol_detected:1,
-    server_hello_processed:1, fingerprint_set:1, webrtc:1;
+    server_hello_processed:1, fingerprint_set:1, webrtc:1,
+    hello_retry_request:1; /* The last ServerHello is a TLS 1.3 HelloRetryRequest: the real one follows */
 
   struct tls_heuristics browser_heuristics;
   u_int16_t ssl_version, server_names_len;
@@ -1776,6 +1846,7 @@ struct ndpi_flow_tls_quic_metadata_struct {
     u_int16_t version;
   } encrypted_ch;
 
+  u_int16_t signature_algorithms; /* TLS 1.2 and earlier */
   ndpi_cipher_weakness server_unsafe_cipher;
 
   u_int32_t quic_version;
@@ -1804,7 +1875,7 @@ struct ndpi_flow_metadata_struct {
   struct {
     char *client_fingerprint, *server_fingerprint;
   } ndpi;
-  
+
   /*
     This structure below will not not stay inside the protos
     structure below as HTTP is used by many subprotocols
@@ -1835,10 +1906,11 @@ struct ndpi_flow_metadata_struct {
   struct {
     char *pktbuf;
     u_int16_t pktbuf_maxlen, pktbuf_currlen;
+    u_int8_t prefix; /* Only the beginning of the message is buffered */
   } kerberos_buf;
 
   struct {
-    u_int8_t maybe_dtls:1, rtcp_seen:1, is_turn : 1, is_client_controlling:1, pad : 4;
+    u_int8_t maybe_dtls:1, rtcp_seen:1, is_turn : 1, is_client_controlling:1, recursion_depth : 3, pad : 1;
     ndpi_address_port mapped_address, peer_address, relayed_address, response_origin, other_address;
     u_int8_t num_xor_relayed_addresses, num_xor_mapped_addresses;
     u_int8_t num_non_stun_pkt, non_stun_pkt_len[2];
@@ -1859,7 +1931,7 @@ struct ndpi_flow_metadata_struct {
     struct ndpi_flow_struct_dns_metadata dns;
 
     struct ndpi_flow_tls_quic_metadata_struct tls_quic; /* Used also by DTLS and POPS/IMAPS/SMTPS/FTPS */
-    
+
     struct ntp_info {
       u_int8_t leap_indicator: 2, version: 3, mode: 3;
       u_int8_t stratum;
@@ -1869,9 +1941,7 @@ struct ndpi_flow_metadata_struct {
       uint64_t ref_time, org_time, rec_time, trans_time;
     } ntp[2];
 
-    struct {
-      char hostname[48], domain[48], username[48];
-    } kerberos;
+    struct ndpi_kerberos_metadata kerberos;
 
     struct {
       char ip[16];
@@ -2037,7 +2107,9 @@ struct ndpi_flow_metadata_struct {
       u_int8_t num_other_funcs;     /* Other function codes */
     } s7comm;
 
-    struct ndpi_ipsec_details ipsec;    
+    struct ndpi_ipsec_details ipsec;
+
+    struct ndpi_smb_metadata smb;
   } protos;
 
   struct {
@@ -2049,7 +2121,7 @@ struct ndpi_flow_metadata_struct {
     u_int8_t ovpn_heur_opcode__resets[2];
     u_int16_t ovpn_heur_opcode__missing_bytes[2];
   } openvpn;
-  
+
   struct {
     NDPIProtocolPluginEntryPoint *plugin;
     void *plugin_data;
@@ -2358,6 +2430,15 @@ typedef struct {
   u_int16_t n_features; /* num columns */
   double max_distance;
 } ndpi_anomaly_model;
+
+/* **************************************** */
+
+/* ASN.1 BER Type-Length-Value; "value" points into the decoded buffer */
+struct ndpi_asn1_ber_tlv {
+  u_int8_t tag;             /* Raw identifier octet (class, constructed bit, tag number) */
+  const u_int8_t *value;
+  u_int32_t length;
+};
 
 /* **************************************** */
 

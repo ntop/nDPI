@@ -129,6 +129,7 @@
 #include "inc_generated/ndpi_asn_roblox.c.inc"
 #include "inc_generated/ndpi_asn_imo.c.inc"
 #include "inc_generated/ndpi_asn_badoo.c.inc"
+#include "inc_generated/ndpi_asn_anthropic.c.inc"
 #include "inc_generated/ndpi_domains_ms_office365_match.c.inc"
 #include "inc_generated/ndpi_domains_ms_onedrive_match.c.inc"
 #include "inc_generated/ndpi_domains_ms_outlook_match.c.inc"
@@ -151,6 +152,7 @@
 #include "third_party/include/ndpi_patricia.h"
 #include "third_party/include/ndpi_md5.h"
 #include "third_party/include/ndpi_sha256.h"
+#include "third_party/include/MurmurHash3.h"
 
 #ifdef HAVE_NBPF
 #include "nbpf.h"
@@ -212,7 +214,7 @@ static ndpi_risk_info ndpi_known_risks[] = {
   { NDPI_HTTP_OBSOLETE_SERVER,                  NDPI_RISK_MEDIUM, CLIENT_LOW_RISK_PERCENTAGE,  NDPI_SERVER_ACCOUNTABLE },
   { NDPI_PERIODIC_FLOW,                         NDPI_RISK_LOW,    CLIENT_LOW_RISK_PERCENTAGE,  NDPI_CLIENT_ACCOUNTABLE },
   { NDPI_MINOR_ISSUES,                          NDPI_RISK_LOW,    CLIENT_LOW_RISK_PERCENTAGE,  NDPI_BOTH_ACCOUNTABLE   },
-  { NDPI_TCP_ISSUES,                            NDPI_RISK_MEDIUM, CLIENT_FAIR_RISK_PERCENTAGE, NDPI_CLIENT_ACCOUNTABLE },
+  { NDPI_TCP_ISSUES,                            NDPI_RISK_LOW,    CLIENT_FAIR_RISK_PERCENTAGE, NDPI_CLIENT_ACCOUNTABLE },
   { NDPI_UNRESOLVED_HOSTNAME,                   NDPI_RISK_MEDIUM, CLIENT_FAIR_RISK_PERCENTAGE, NDPI_CLIENT_ACCOUNTABLE },
   { NDPI_TLS_ALPN_SNI_MISMATCH,                 NDPI_RISK_MEDIUM, CLIENT_FAIR_RISK_PERCENTAGE, NDPI_CLIENT_ACCOUNTABLE },
   { NDPI_MALWARE_HOST_CONTACTED,                NDPI_RISK_SEVERE, CLIENT_HIGH_RISK_PERCENTAGE, NDPI_CLIENT_ACCOUNTABLE },
@@ -222,6 +224,7 @@ static ndpi_risk_info ndpi_known_risks[] = {
   { NDPI_SLOW_DOS,                              NDPI_RISK_HIGH,   CLIENT_HIGH_RISK_PERCENTAGE, NDPI_CLIENT_ACCOUNTABLE },
   { NDPI_NON_PQC,                               NDPI_RISK_MEDIUM, CLIENT_FAIR_RISK_PERCENTAGE, NDPI_BOTH_ACCOUNTABLE   },
   { NDPI_AI_INFERENCE_TRAFFIC,                  NDPI_RISK_LOW,    CLIENT_FAIR_RISK_PERCENTAGE, NDPI_BOTH_ACCOUNTABLE   },
+  { NDPI_NON_PQC_FLOW,                           NDPI_RISK_MEDIUM, CLIENT_FAIR_RISK_PERCENTAGE, NDPI_BOTH_ACCOUNTABLE   },
 
   /* Leave this as last member */
   { NDPI_MAX_RISK,                              NDPI_RISK_LOW,    CLIENT_FAIR_RISK_PERCENTAGE, NDPI_NO_ACCOUNTABILITY   }
@@ -1742,7 +1745,7 @@ static void init_protocol_defaults(struct ndpi_detection_module_struct *ndpi_str
   ndpi_set_proto_defaults(ndpi_str, 1 /* cleartext */, 0 /* nw proto */, NDPI_PROTOCOL_ACCEPTABLE, NDPI_PROTOCOL_DHCPV6,
 			  "DHCPV6", NDPI_PROTOCOL_CATEGORY_NETWORK, NDPI_PROTOCOL_QOE_CATEGORY_UNSPECIFIED,
 			  ndpi_build_default_ports(ports_a, 0, 0, 0, 0, 0) /* TCP */,
-			  ndpi_build_default_ports(ports_b, 0, 0, 0, 0, 0) /* UDP */,
+			  ndpi_build_default_ports(ports_b, 546, 547, 0, 0, 0) /* UDP */,
 			  0, 0 /* protocol classification cannot change if partial */);
   ndpi_set_proto_defaults(ndpi_str, 1 /* cleartext */, 0 /* nw proto */, NDPI_PROTOCOL_FUN, NDPI_PROTOCOL_ARMAGETRON,
 			  "Armagetron", NDPI_PROTOCOL_CATEGORY_GAME, NDPI_PROTOCOL_QOE_CATEGORY_ONLINE_GAMING,
@@ -2653,14 +2656,10 @@ static void init_protocol_defaults(struct ndpi_detection_module_struct *ndpi_str
 			  ndpi_build_default_ports(ports_a, 135, 0, 0, 0, 0) /* TCP */,
 			  ndpi_build_default_ports(ports_b, 135, 0, 0, 0, 0) /* UDP */,
 			  0, 0 /* protocol classification cannot change if partial */);
-  ndpi_set_proto_subprotocols(ndpi_str, NDPI_PROTOCOL_DCERPC,
-			      NDPI_PROTOCOL_PROFINET_IO,
-			      NDPI_PROTOCOL_MATCHED_BY_CONTENT,
-			      NDPI_PROTOCOL_NO_MORE_SUBPROTOCOLS);
   ndpi_set_proto_defaults(ndpi_str, 1 /* cleartext */, 1 /* app proto */, NDPI_PROTOCOL_ACCEPTABLE, NDPI_PROTOCOL_PROFINET_IO,
 			  "PROFINET_IO", NDPI_PROTOCOL_CATEGORY_IOT_SCADA, NDPI_PROTOCOL_QOE_CATEGORY_UNSPECIFIED,
 			  ndpi_build_default_ports(ports_a, 0, 0, 0, 0, 0) /* TCP */,
-			  ndpi_build_default_ports(ports_b, 0, 0, 0, 0, 0) /* UDP */,
+			  ndpi_build_default_ports(ports_b, 34964, 0, 0, 0, 0) /* UDP */,
 			  0, 0 /* protocol classification cannot change if partial */);
   ndpi_set_proto_defaults(ndpi_str, 1 /* cleartext */, 0 /* nw proto */, NDPI_PROTOCOL_ACCEPTABLE, NDPI_PROTOCOL_HISLIP,
 			  "HiSLIP", NDPI_PROTOCOL_CATEGORY_IOT_SCADA, NDPI_PROTOCOL_QOE_CATEGORY_UNSPECIFIED,
@@ -3044,6 +3043,16 @@ static void init_protocol_defaults(struct ndpi_detection_module_struct *ndpi_str
                           0, 0 /* protocol classification cannot change if partial */);
   ndpi_set_proto_defaults(ndpi_str, 0 /* encrypted */, 1 /* app proto */, NDPI_PROTOCOL_ACCEPTABLE, NDPI_PROTOCOL_DISCORD_CALL,
                           "DiscordCall", NDPI_PROTOCOL_CATEGORY_VOIP, NDPI_PROTOCOL_QOE_CATEGORY_VOIP_CALLS,
+                          ndpi_build_default_ports(ports_a, 0, 0, 0, 0, 0) /* TCP */,
+                          ndpi_build_default_ports(ports_b, 0, 0, 0, 0, 0) /* UDP */,
+                          0, 0 /* protocol classification cannot change if partial */);
+  ndpi_set_proto_defaults(ndpi_str, 0 /* encrypted */, 1 /* app proto */, NDPI_PROTOCOL_SAFE, NDPI_PROTOCOL_POWERSHELL,
+                          "PowerShell", NDPI_PROTOCOL_CATEGORY_NETWORK, NDPI_PROTOCOL_QOE_CATEGORY_UNSPECIFIED,
+                          ndpi_build_default_ports(ports_a, 0, 0, 0, 0, 0) /* TCP */,
+                          ndpi_build_default_ports(ports_b, 0, 0, 0, 0, 0) /* UDP */,
+                          0, 0 /* protocol classification cannot change if partial */);
+  ndpi_set_proto_defaults(ndpi_str, 1 /* cleartext */, 0 /* nw proto */, NDPI_PROTOCOL_ACCEPTABLE, NDPI_PROTOCOL_L2TP,
+                          "L2TP", NDPI_PROTOCOL_CATEGORY_NETWORK, NDPI_PROTOCOL_QOE_CATEGORY_UNSPECIFIED,
                           ndpi_build_default_ports(ports_a, 0, 0, 0, 0, 0) /* TCP */,
                           ndpi_build_default_ports(ports_b, 0, 0, 0, 0, 0) /* UDP */,
                           0, 0 /* protocol classification cannot change if partial */);
@@ -3853,6 +3862,10 @@ static int ndpi_add_host_ip_subprotocol(struct ndpi_detection_module_struct *ndp
   hints.ai_family = AF_UNSPEC;
   hints.ai_socktype = SOCK_STREAM;
   hints.ai_flags = AI_CANONNAME;
+#ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+  /* While fuzzing, never trigger real DNS queries: they are slow and non-deterministic */
+  hints.ai_flags |= AI_NUMERICHOST;
+#endif
 
   if(!is_ipv6 && ndpi_str->protocols) {
     /* Check if the IP address is symbolic or numeric */
@@ -4203,6 +4216,7 @@ struct ndpi_global_context *ndpi_global_init(void) {
 /* ******************************************************************** */
 
 void ndpi_global_deinit(struct ndpi_global_context *g_ctx) {
+  int i;
 
   /*  Note that we don't have yet an easy way to log from this function */
 
@@ -4211,22 +4225,10 @@ void ndpi_global_deinit(struct ndpi_global_context *g_ctx) {
     /* Global caches are freed here, so that we are able to get statistics even
        after the uninitialization of all the local contexts */
 
-    if(g_ctx->ookla_global_cache)
-      ndpi_lru_free_cache(g_ctx->ookla_global_cache);
-    if(g_ctx->bittorrent_global_cache)
-      ndpi_lru_free_cache(g_ctx->bittorrent_global_cache);
-    if(g_ctx->stun_global_cache)
-      ndpi_lru_free_cache(g_ctx->stun_global_cache);
-    if(g_ctx->tls_cert_global_cache)
-      ndpi_lru_free_cache(g_ctx->tls_cert_global_cache);
-    if(g_ctx->mining_global_cache)
-      ndpi_lru_free_cache(g_ctx->mining_global_cache);
-    if(g_ctx->msteams_global_cache)
-      ndpi_lru_free_cache(g_ctx->msteams_global_cache);
-    if(g_ctx->fpc_dns_global_cache)
-      ndpi_lru_free_cache(g_ctx->fpc_dns_global_cache);
-    if(g_ctx->signal_global_cache)
-      ndpi_lru_free_cache(g_ctx->signal_global_cache);
+    for(i = 0; i < NDPI_LRUCACHE_MAX; i++) {
+      if(g_ctx->lru_global_caches[i])
+        ndpi_lru_free_cache(g_ctx->lru_global_caches[i]);
+    }
 
     ndpi_free(g_ctx);
   }
@@ -4731,6 +4733,10 @@ int ndpi_finalize_initialization(struct ndpi_detection_module_struct *ndpi_str) 
     ndpi_init_ptree_ipv4(ndpi_str->protocols->v4, ndpi_protocol_badoo_protocol_list);
     ndpi_init_ptree_ipv6(ndpi_str, ndpi_str->protocols->v6, ndpi_protocol_badoo_protocol_list_6);
   }
+  if(is_ip_list_enabled(ndpi_str, NDPI_PROTOCOL_ANTHROPIC)) {
+    ndpi_init_ptree_ipv4(ndpi_str->protocols->v4, ndpi_protocol_anthropic_protocol_list);
+    ndpi_init_ptree_ipv6(ndpi_str, ndpi_str->protocols->v6, ndpi_protocol_anthropic_protocol_list_6);
+  }
   if(is_ip_list_enabled(ndpi_str, NDPI_PROTOCOL_GITHUB)) {
     ndpi_init_ptree_ipv4(ndpi_str->protocols->v4, ndpi_protocol_github_protocol_list);
     ndpi_init_ptree_ipv6(ndpi_str, ndpi_str->protocols->v6, ndpi_protocol_github_protocol_list_6);
@@ -4764,136 +4770,22 @@ int ndpi_finalize_initialization(struct ndpi_detection_module_struct *ndpi_str) 
 
   ndpi_load_tcp_fingerprints(ndpi_str);
 
-  if(ndpi_str->cfg.ookla_cache_num_entries > 0) {
-    if(ndpi_str->cfg.ookla_cache_scope == NDPI_LRUCACHE_SCOPE_GLOBAL) {
-      if(!ndpi_str->g_ctx->ookla_global_cache) {
-        ndpi_str->g_ctx->ookla_global_cache = ndpi_lru_cache_init(ndpi_str->cfg.ookla_cache_num_entries,
-                                                                  ndpi_str->cfg.ookla_cache_ttl, 1);
-      }
-      ndpi_str->ookla_cache = ndpi_str->g_ctx->ookla_global_cache;
-    } else {
-      ndpi_str->ookla_cache = ndpi_lru_cache_init(ndpi_str->cfg.ookla_cache_num_entries,
-                                                  ndpi_str->cfg.ookla_cache_ttl, 0);
-    }
-    if(!ndpi_str->ookla_cache) {
-      NDPI_LOG_ERR(ndpi_str, "Error allocating lru cache (num_entries %u)\n",
-                   ndpi_str->cfg.ookla_cache_num_entries);
-    }
-  }
+  for(i = 0; i < NDPI_LRUCACHE_MAX; i++) {
+    const struct ndpi_lru_cache_config *c = &ndpi_str->cfg.lru[i];
 
-  if(ndpi_str->cfg.signal_cache_num_entries > 0) {
-    if(ndpi_str->cfg.signal_cache_scope == NDPI_LRUCACHE_SCOPE_GLOBAL) {
-      if(!ndpi_str->g_ctx->signal_global_cache) {
-        ndpi_str->g_ctx->signal_global_cache = ndpi_lru_cache_init(ndpi_str->cfg.signal_cache_num_entries,
-                                                                  ndpi_str->cfg.signal_cache_ttl, 1);
-      }
-      ndpi_str->signal_cache = ndpi_str->g_ctx->signal_global_cache;
-    } else {
-      ndpi_str->signal_cache = ndpi_lru_cache_init(ndpi_str->cfg.signal_cache_num_entries,
-                                                  ndpi_str->cfg.signal_cache_ttl, 0);
-    }
-    if(!ndpi_str->signal_cache) {
-      NDPI_LOG_ERR(ndpi_str, "Error allocating lru cache (num_entries %u)\n",
-                   ndpi_str->cfg.signal_cache_num_entries);
-    }
-  }
+    if(c->num_entries == 0)
+      continue;
 
-  if(ndpi_str->cfg.bittorrent_cache_num_entries > 0) {
-    if(ndpi_str->cfg.bittorrent_cache_scope == NDPI_LRUCACHE_SCOPE_GLOBAL) {
-      if(!ndpi_str->g_ctx->bittorrent_global_cache) {
-        ndpi_str->g_ctx->bittorrent_global_cache = ndpi_lru_cache_init(ndpi_str->cfg.bittorrent_cache_num_entries,
-                                                                       ndpi_str->cfg.bittorrent_cache_ttl, 1);
-      }
-      ndpi_str->bittorrent_cache = ndpi_str->g_ctx->bittorrent_global_cache;
+    if(c->scope == NDPI_LRUCACHE_SCOPE_GLOBAL) {
+      if(!ndpi_str->g_ctx->lru_global_caches[i])
+        ndpi_str->g_ctx->lru_global_caches[i] = ndpi_lru_cache_init(c->num_entries, c->ttl, 1);
+      ndpi_str->lru_caches[i] = ndpi_str->g_ctx->lru_global_caches[i];
     } else {
-      ndpi_str->bittorrent_cache = ndpi_lru_cache_init(ndpi_str->cfg.bittorrent_cache_num_entries,
-                                                       ndpi_str->cfg.bittorrent_cache_ttl, 0);
+      ndpi_str->lru_caches[i] = ndpi_lru_cache_init(c->num_entries, c->ttl, 0);
     }
-    if(!ndpi_str->bittorrent_cache) {
-      NDPI_LOG_ERR(ndpi_str, "Error allocating lru cache (num_entries %u)\n",
-                   ndpi_str->cfg.bittorrent_cache_num_entries);
-    }
-  }
-  if(ndpi_str->cfg.stun_cache_num_entries > 0) {
-    if(ndpi_str->cfg.stun_cache_scope == NDPI_LRUCACHE_SCOPE_GLOBAL) {
-      if(!ndpi_str->g_ctx->stun_global_cache) {
-        ndpi_str->g_ctx->stun_global_cache = ndpi_lru_cache_init(ndpi_str->cfg.stun_cache_num_entries,
-                                                                 ndpi_str->cfg.stun_cache_ttl, 1);
-      }
-      ndpi_str->stun_cache = ndpi_str->g_ctx->stun_global_cache;
-    } else {
-      ndpi_str->stun_cache = ndpi_lru_cache_init(ndpi_str->cfg.stun_cache_num_entries,
-                                                 ndpi_str->cfg.stun_cache_ttl, 0);
-    }
-    if(!ndpi_str->stun_cache) {
-      NDPI_LOG_ERR(ndpi_str, "Error allocating lru cache (num_entries %u)\n",
-                   ndpi_str->cfg.stun_cache_num_entries);
-    }
-  }
-  if(ndpi_str->cfg.tls_cert_cache_num_entries > 0) {
-    if(ndpi_str->cfg.tls_cert_cache_scope == NDPI_LRUCACHE_SCOPE_GLOBAL) {
-      if(!ndpi_str->g_ctx->tls_cert_global_cache) {
-        ndpi_str->g_ctx->tls_cert_global_cache = ndpi_lru_cache_init(ndpi_str->cfg.tls_cert_cache_num_entries,
-                                                                     ndpi_str->cfg.tls_cert_cache_ttl, 1);
-      }
-      ndpi_str->tls_cert_cache = ndpi_str->g_ctx->tls_cert_global_cache;
-    } else {
-      ndpi_str->tls_cert_cache = ndpi_lru_cache_init(ndpi_str->cfg.tls_cert_cache_num_entries,
-                                                     ndpi_str->cfg.tls_cert_cache_ttl, 0);
-    }
-    if(!ndpi_str->tls_cert_cache) {
-      NDPI_LOG_ERR(ndpi_str, "Error allocating lru cache (num_entries %u)\n",
-                   ndpi_str->cfg.tls_cert_cache_num_entries);
-    }
-  }
-  if(ndpi_str->cfg.mining_cache_num_entries > 0) {
-    if(ndpi_str->cfg.mining_cache_scope == NDPI_LRUCACHE_SCOPE_GLOBAL) {
-      if(!ndpi_str->g_ctx->mining_global_cache) {
-        ndpi_str->g_ctx->mining_global_cache = ndpi_lru_cache_init(ndpi_str->cfg.mining_cache_num_entries,
-                                                                   ndpi_str->cfg.mining_cache_ttl, 1);
-      }
-      ndpi_str->mining_cache = ndpi_str->g_ctx->mining_global_cache;
-    } else {
-      ndpi_str->mining_cache = ndpi_lru_cache_init(ndpi_str->cfg.mining_cache_num_entries,
-                                                   ndpi_str->cfg.mining_cache_ttl, 0);
-    }
-    if(!ndpi_str->mining_cache) {
-      NDPI_LOG_ERR(ndpi_str, "Error allocating lru cache (num_entries %u)\n",
-                   ndpi_str->cfg.mining_cache_num_entries);
-    }
-  }
-  if(ndpi_str->cfg.msteams_cache_num_entries > 0) {
-    if(ndpi_str->cfg.msteams_cache_scope == NDPI_LRUCACHE_SCOPE_GLOBAL) {
-      if(!ndpi_str->g_ctx->msteams_global_cache) {
-        ndpi_str->g_ctx->msteams_global_cache = ndpi_lru_cache_init(ndpi_str->cfg.msteams_cache_num_entries,
-                                                                    ndpi_str->cfg.msteams_cache_ttl, 1);
-      }
-      ndpi_str->msteams_cache = ndpi_str->g_ctx->msteams_global_cache;
-    } else {
-      ndpi_str->msteams_cache = ndpi_lru_cache_init(ndpi_str->cfg.msteams_cache_num_entries,
-                                                    ndpi_str->cfg.msteams_cache_ttl, 0);
-    }
-    if(!ndpi_str->msteams_cache) {
-      NDPI_LOG_ERR(ndpi_str, "Error allocating lru cache (num_entries %u)\n",
-                   ndpi_str->cfg.msteams_cache_num_entries);
-    }
-  }
-
-  if(ndpi_str->cfg.fpc_dns_cache_num_entries > 0) {
-    if(ndpi_str->cfg.fpc_dns_cache_scope == NDPI_LRUCACHE_SCOPE_GLOBAL) {
-      if(!ndpi_str->g_ctx->fpc_dns_global_cache) {
-        ndpi_str->g_ctx->fpc_dns_global_cache = ndpi_lru_cache_init(ndpi_str->cfg.fpc_dns_cache_num_entries,
-                                                                    ndpi_str->cfg.fpc_dns_cache_ttl, 1);
-      }
-      ndpi_str->fpc_dns_cache = ndpi_str->g_ctx->fpc_dns_global_cache;
-    } else {
-      ndpi_str->fpc_dns_cache = ndpi_lru_cache_init(ndpi_str->cfg.fpc_dns_cache_num_entries,
-                                                    ndpi_str->cfg.fpc_dns_cache_ttl, 0);
-    }
-    if(!ndpi_str->fpc_dns_cache) {
-      NDPI_LOG_ERR(ndpi_str, "Error allocating lru fpc_dns_cache (num_entries %u)\n",
-                   ndpi_str->cfg.fpc_dns_cache_num_entries);
-
+    if(!ndpi_str->lru_caches[i]) {
+      NDPI_LOG_ERR(ndpi_str, "Error allocating lru cache %s (num_entries %u)\n",
+                   ndpi_lru_cache_idx_to_name((lru_cache_type)i), c->num_entries);
     }
   }
 
@@ -5228,37 +5120,11 @@ void ndpi_exit_detection_module(struct ndpi_detection_module_struct *ndpi_str) {
     if(ndpi_str->tinc_cache)
       cache_free((cache_t)(ndpi_str->tinc_cache));
 
-    if(!ndpi_str->cfg.ookla_cache_scope &&
-       ndpi_str->ookla_cache)
-      ndpi_lru_free_cache(ndpi_str->ookla_cache);
-
-    if(!ndpi_str->cfg.signal_cache_scope &&
-       ndpi_str->signal_cache)
-      ndpi_lru_free_cache(ndpi_str->signal_cache);
-
-    if(!ndpi_str->cfg.bittorrent_cache_scope &&
-       ndpi_str->bittorrent_cache)
-      ndpi_lru_free_cache(ndpi_str->bittorrent_cache);
-
-    if(!ndpi_str->cfg.stun_cache_scope &&
-       ndpi_str->stun_cache)
-      ndpi_lru_free_cache(ndpi_str->stun_cache);
-
-    if(!ndpi_str->cfg.tls_cert_cache_scope &&
-       ndpi_str->tls_cert_cache)
-      ndpi_lru_free_cache(ndpi_str->tls_cert_cache);
-
-    if(!ndpi_str->cfg.mining_cache_scope &&
-       ndpi_str->mining_cache)
-      ndpi_lru_free_cache(ndpi_str->mining_cache);
-
-    if(!ndpi_str->cfg.msteams_cache_scope &&
-       ndpi_str->msteams_cache)
-      ndpi_lru_free_cache(ndpi_str->msteams_cache);
-
-    if(!ndpi_str->cfg.fpc_dns_cache_scope &&
-       ndpi_str->fpc_dns_cache)
-      ndpi_lru_free_cache(ndpi_str->fpc_dns_cache);
+    for(i = 0; i < NDPI_LRUCACHE_MAX; i++) {
+      if(ndpi_str->cfg.lru[i].scope == NDPI_LRUCACHE_SCOPE_LOCAL &&
+         ndpi_str->lru_caches[i])
+        ndpi_lru_free_cache(ndpi_str->lru_caches[i]);
+    }
 
     if(ndpi_str->protocols)    ndpi_ptree_destroy(ndpi_str->protocols);
     if(ndpi_str->ip_risk_mask) ndpi_ptree_destroy(ndpi_str->ip_risk_mask);
@@ -7420,8 +7286,6 @@ static int dissectors_init(struct ndpi_detection_module_struct *ndpi_str) {
   /* Monero Protocol */
   init_monero_dissector(ndpi_str);
 
-  /* PROFINET/IO */
-  init_profinet_io_dissector(ndpi_str);
 
   /* HiSLIP */
   init_hislip_dissector(ndpi_str);
@@ -7627,6 +7491,11 @@ static int dissectors_init(struct ndpi_detection_module_struct *ndpi_str) {
   /* Free Fire */
   init_freefire_dissector(ndpi_str);
 
+  /* PowerShell */
+  init_powershell_dissector(ndpi_str);
+
+  /* Layer 2 Tunneling Protocol */
+  init_l2tp_dissector(ndpi_str);
 
 
   /* Keep DNS as last entry! */
@@ -7921,8 +7790,9 @@ u_int8_t iph_is_valid_and_not_fragmented(struct ndpi_detection_module_struct *nd
   0: ok, extracted
   1: error or not available
 */
-static u_int8_t ndpi_detection_get_l4_internal(struct ndpi_detection_module_struct *ndpi_str, const u_int8_t *l3,
-                                               u_int16_t l3_len, const u_int8_t **l4_return, u_int16_t *l4_len_return,
+static u_int8_t ndpi_detection_get_l4_internal(struct ndpi_detection_module_struct *ndpi_str,
+					       const u_int8_t *l3, u_int16_t l3_len,
+					       const u_int8_t **l4_return, u_int16_t *l4_len_return,
                                                u_int8_t *l4_protocol_return, u_int32_t flags) {
   const u_int8_t *payload_ptr  = NULL;
   u_int16_t       payload_len  = 0;
@@ -8132,9 +8002,17 @@ void ndpi_free_flow_data_protos(struct ndpi_flow_struct* flow) {
         ndpi_free(flow->metadata.protos.sip.from);
         flow->metadata.protos.sip.from = NULL;
       }
+
       if(flow->metadata.protos.sip.to) {
         ndpi_free(flow->metadata.protos.sip.to);
         flow->metadata.protos.sip.to = NULL;
+      }
+    }
+
+    if(flow_is_proto(flow, NDPI_PROTOCOL_SMBV23)) {
+      if(flow->metadata.protos.smb.filename != NULL) {
+	ndpi_free(flow->metadata.protos.smb.filename);
+	flow->metadata.protos.smb.filename = NULL;
       }
     }
 
@@ -8424,7 +8302,7 @@ void ndpi_free_flow_data(struct ndpi_flow_struct* flow) {
 /*
   NDPI_NATIVE_TCP_FINGERPRINT: number of option value octets to be
   added to the fingerprint for the option starting at opt[0]
-  (see README.tcp_fingerprint.md).
+  (see fingerprint/nDPI_TCP_fingerprint.md).
 
   Return code:
   -1   Ephemeral option: skip it (kind included)
@@ -8522,7 +8400,8 @@ int ndpi_init_packet(struct ndpi_detection_module_struct *ndpi_str,
   transport_len   = 0;
   transport_proto = 0;
 
-  if(ndpi_detection_get_l4_internal(ndpi_str, (const u_int8_t *)raw_iph, ip_span,
+  if(ndpi_detection_get_l4_internal(ndpi_str,
+				    (const u_int8_t *)raw_iph, ip_span,
                                     &transport_ptr, &transport_len,
                                     &transport_proto, 0) != 0)
     return(1);
@@ -8533,33 +8412,54 @@ int ndpi_init_packet(struct ndpi_detection_module_struct *ndpi_str,
   if(transport_proto == IPPROTO_TCP) {
     u_int16_t tcp_header_len;
 
-    if(transport_len < sizeof(struct ndpi_tcphdr) /* min size of tcp */)
+    if(transport_len < sizeof(struct ndpi_tcphdr) /* min size of tcp */) {
+      ndpi_set_risk(ndpi_str, core, NDPI_MALFORMED_PACKET, "TCP header too short");
       return(1);
+    }
 
     packet->tcp    = (struct ndpi_tcphdr *)transport_ptr;
     tcp_header_len = packet->tcp->doff * 4;
 
     if(transport_len >= tcp_header_len) {
+      u_int8_t *t = (u_int8_t*)packet->tcp;
+      u_int16_t flags = ntohs(*((u_int16_t*)&t[12])) & 0xFFF;
+
+      if(packet->iph && (flags & TH_SYN) && ((flags & TH_ACK) == 0)) {
+	if(packet->iph->ihl > 5) /* CVE-2026-98432 */ {
+	  /*
+	    TCP synchronization request (SYN flag set, ACK flag absent) where the IPv4 header
+	    length is greater than 20 bytes (meaning the packet carries IP Options required
+	    to trigger the use-after-free state)
+	  */
+	  ndpi_set_risk(ndpi_str, core, NDPI_MALICIOUS_FINGERPRINT,
+			"CVE-2026-98432 (Use-After-Free)");
+	}
+      }
+
       if(ndpi_str->cfg.tcp_fingerprint_enabled
 	 && metadata
          && metadata->l4.tcp.fingerprint == NULL) {
-	u_int8_t *t = (u_int8_t*)packet->tcp;
-	u_int16_t flags = ntohs(*((u_int16_t*)&t[12])) & 0xFFF;
 	ndpi_tcp_fingerprint_format fp_format = ndpi_str->cfg.tcp_fingerprint_format;
 
 	if((flags & TH_SYN) && ((flags & TH_ACK) == 0)) {
-	  char fingerprint[128], options_fp[128];
+	  /*
+	    options_fp: comma-separated decimal option tokens (e.g. "2,4,8,1,3:7").
+	    With 40 option octets it is at most 155 characters long.
+	  */
+	  char fingerprint[128], options_fp[192];
 	  u_int16_t i; /* u_int16_t: i += len must not wrap (options_len <= 40, len <= 255) */
 	  u_int8_t fp_idx = 0, options_fp_len = 0;
 	  int nop_start = -1; /* Offset in options_fp of the current NOP run */
 	  u_int8_t skip_nops = 0; /* Skip the NOP padding of an ephemeral option */
+	  u_int8_t eol_seen = 0; /* MuonFP keeps parsing after EOL */
+	  u_int16_t fp_mss = 0; /* Exported MSS (well-formed option only) */
+	  u_int8_t fp_fastopen = 0; /* Exported TFO state: 0 none, 1 cookie request, 2 cookie */
 
 	  if(tcp_header_len >= sizeof(struct ndpi_tcphdr)) {
 	    u_int8_t *options = (u_int8_t*)(&t[sizeof(struct ndpi_tcphdr)]);
 	    u_int8_t options_len = tcp_header_len - sizeof(struct ndpi_tcphdr);
 	    u_int16_t tcp_win = ntohs(packet->tcp->window);
 	    u_int8_t ip_ttl;
-	    u_int8_t sha_hash[NDPI_SHA256_BLOCK_SIZE];
 	    u_int32_t tcp_mss = 0, tcp_wscale = 0;
 	    int rc;
 
@@ -8613,6 +8513,16 @@ int ndpi_init_packet(struct ndpi_detection_module_struct *ndpi_str,
 		printf("Option kind: %u\n", kind);
 #endif
 
+		if((kind == 30 /* Multipath TCP */)
+		   && ((flags & TH_SYN) && ((flags & TH_ACK) == 0))) {
+		  /*
+		    The CVE-2026-98432 execution vector leverages the race
+		    condition against Multipath TCP (MPTCP) listeners (which are
+		    notably enabled by default in applications compiled using Go 1.24+).
+		  */
+		  ndpi_set_risk(ndpi_str, core, NDPI_MALICIOUS_FINGERPRINT, "CVE-2026-98432 (MPTCP)");
+		}
+
 		if(fp_format == NDPI_NATIVE_TCP_FINGERPRINT) {
 		  if(kind == 1 /* NOP */) {
 		    if(skip_nops) {
@@ -8639,9 +8549,10 @@ int ndpi_init_packet(struct ndpi_detection_module_struct *ndpi_str,
 		  }
 
 		  if(value_len >= 0) {
-		    rc = snprintf(&options_fp[options_fp_len], sizeof(options_fp)-options_fp_len, "%02x", kind);
+		    rc = snprintf(&options_fp[options_fp_len], sizeof(options_fp)-options_fp_len,
+				  "%s%u", (options_fp_len > 0) ? "," : "", kind);
 
-		    if((rc < 0) || ((int)(options_fp_len + rc) == sizeof(options_fp)))
+		    if((rc < 0) || (rc >= (int)(sizeof(options_fp)-options_fp_len)))
 		      break;
 
 		    options_fp_len += rc;
@@ -8662,6 +8573,7 @@ int ndpi_init_packet(struct ndpi_detection_module_struct *ndpi_str,
 		  if(fp_format == NDPI_NATIVE_TCP_FINGERPRINT)
 		    break; /* What follows is padding (RFC 9293) */
 
+		  eol_seen = 1;
 		  i++;
 		  continue;
 		} else if(kind == 1) /* NOP */
@@ -8675,12 +8587,27 @@ int ndpi_init_packet(struct ndpi_detection_module_struct *ndpi_str,
 
 		  if(len == 0)
 		    break; /* Malformed option */
-		  else if(len > 2) {
+
+		  if(!eol_seen) {
+		    /* Values exported next to the fingerprint (not part of it) */
+		    if((kind == 2 /* MSS */) && (len == 4) && ((i + 4) <= options_len))
+		      fp_mss = (options[i+2] << 8) + options[i+3];
+		    else if((kind == 34 /* TCP Fast Open */)
+			    || (((kind == 253) || (kind == 254)) && ((i + 3) < options_len)
+				&& (options[i+2] == 0xF9) && (options[i+3] == 0x89) /* Experimental TFO */)) {
+		      u_int8_t state = (len > ((kind == 34) ? 2 : 4)) ? 2 /* Cookie */ : 1 /* Cookie request */;
+
+		      if(state > fp_fastopen)
+			fp_fastopen = state;
+		    }
+		  }
+
+		  if(len > 2) {
 		    int j = i+2;
 		    u_int8_t opt_len = len - 2;
 
 		    if(((kind == 2 /* Maximum segment size */) || (kind == 3 /* TCP window scale */)) &&
-		       j + opt_len - 1 < options_len){
+		       j + opt_len - 1 < options_len) {
 		      u_int32_t val = 0;
 
 		      if(opt_len == 1)
@@ -8702,8 +8629,8 @@ int ndpi_init_packet(struct ndpi_detection_module_struct *ndpi_str,
 		      u_int8_t fp_value_len = (value_len <= 0) ? 0 : ((value_len < opt_len) ? value_len : opt_len);
 
 		      while((fp_value_len > 0) && (j < options_len)) {
-			rc = snprintf(&options_fp[options_fp_len], sizeof(options_fp)-options_fp_len, "%02x", options[j]);
-			if((rc < 0) || ((int)(options_fp_len + rc) == sizeof(options_fp))) break;
+			rc = snprintf(&options_fp[options_fp_len], sizeof(options_fp)-options_fp_len, ":%u", options[j]);
+			if((rc < 0) || (rc >= (int)(sizeof(options_fp)-options_fp_len))) break;
 
 			options_fp_len += rc;
 			j++, fp_value_len--;
@@ -8739,11 +8666,8 @@ int ndpi_init_packet(struct ndpi_detection_module_struct *ndpi_str,
 
 	    switch(fp_format) {
 	    case NDPI_NATIVE_TCP_FINGERPRINT:
-	      ndpi_sha256((const u_char*)options_fp, options_fp_len, sha_hash);
-
-	      snprintf(&fingerprint[fp_idx], sizeof(fingerprint)-fp_idx, "%02x%02x%02x%02x%02x%02x",
-		       sha_hash[0], sha_hash[1], sha_hash[2],
-		       sha_hash[3], sha_hash[4], sha_hash[5]);
+	      snprintf(&fingerprint[fp_idx], sizeof(fingerprint)-fp_idx, "%08x",
+		       MurmurHash(options_fp, options_fp_len, 0 /* seed */));
 	      break;
 
 	    case NDPI_MUONFP_TCP_FINGERPRINT:
@@ -8776,6 +8700,8 @@ int ndpi_init_packet(struct ndpi_detection_module_struct *ndpi_str,
 	      metadata->l4.tcp.fingerprint_raw = ndpi_strdup(options_fp);
 
 	    metadata->l4.tcp.os_hint = ndpi_get_os_from_tcp_fingerprint(ndpi_str, metadata->l4.tcp.fingerprint);
+	    metadata->l4.tcp.mss = fp_mss;
+	    metadata->l4.tcp.fastopen = fp_fastopen;
 	  }
 	}
       }
@@ -8972,7 +8898,7 @@ void ndpi_connection_tracking(struct ndpi_detection_module_struct *ndpi_str,
 	      && (metadata->l4.tcp.three_way_handshake.ack_time == 0))
 	metadata->l4.tcp.three_way_handshake.ack_time = packet->current_time_ms;
     }
-    
+
     if(flags == 0)
       ndpi_set_risk(ndpi_str, core, NDPI_TCP_ISSUES, "TCP NULL scan");
     else if(flags == (TH_FIN | TH_PUSH | TH_URG))
@@ -8989,7 +8915,7 @@ void ndpi_connection_tracking(struct ndpi_detection_module_struct *ndpi_str,
     } else {
       if(metadata) metadata->l4.tcp.srv2cli_tcp_flags |= flags;
     }
-    
+
     if((ndpi_str->input_info == NULL)
        || ndpi_str->input_info->seen_flow_beginning == NDPI_FLOW_BEGINNING_UNKNOWN) {
       if(metadata) {
@@ -9234,7 +9160,7 @@ static u_int32_t check_ndpi_detection_func(struct ndpi_detection_module_struct *
             ndpi_str->current_dissector_idx = dissector_idx;
 	    callback_buffer[a].func(ndpi_str, flow);
 	    num_calls++;
-	    
+
 	    if(flow->core.detected_protocol_stack[0] != NDPI_PROTOCOL_UNKNOWN) {
 	      break; /* Stop after the first detected protocol. */
 	    }
@@ -9365,7 +9291,7 @@ static void ndpi_reconcile_msteams_udp(struct ndpi_detection_module_struct *ndpi
     This function can NOT access &ndpi_str->packet since it is called
     also from ndpi_detection_giveup(), via ndpi_reconcile_protocols()
   */
-  
+
   if(core->l4_proto == IPPROTO_UDP) {
     u_int16_t sport = ntohs(core->c_port);
     u_int16_t dport = ntohs(core->s_port);
@@ -9377,9 +9303,9 @@ static void ndpi_reconcile_msteams_udp(struct ndpi_detection_module_struct *ndpi
 			       NDPI_PROTOCOL_MSTEAMS_CALL, master,
 			       /* Keep the same confidence */
 			       core->confidence);
-      
-      if(ndpi_str->msteams_cache)
-	ndpi_lru_add_to_cache(ndpi_str->msteams_cache,
+
+      if(ndpi_str->lru_caches[NDPI_LRUCACHE_MSTEAMS])
+	ndpi_lru_add_to_cache(ndpi_str->lru_caches[NDPI_LRUCACHE_MSTEAMS],
 			      make_msteams_key(core, s_match ? 0 /* server */ : 1 /* client */),
 			      0 /* dummy */,
 			      ndpi_get_current_time(core));
@@ -9410,7 +9336,7 @@ static int ndpi_reconcile_msteams_call_udp_port(struct ndpi_flow_struct *flow,
     flow->metadata.flow_multimedia_types = ndpi_multimedia_unknown_flow;
     return(0);
   }
-  
+
   return(1);
 }
 
@@ -9464,8 +9390,8 @@ static void ndpi_reconcile_protocols(struct ndpi_detection_module_struct *ndpi_s
       if(core->l4_proto == IPPROTO_TCP) {
         // printf("====>> NDPI_PROTOCOL_MSTEAMS\n");
 
-        if(ndpi_str->msteams_cache)
-          ndpi_lru_add_to_cache(ndpi_str->msteams_cache,
+        if(ndpi_str->lru_caches[NDPI_LRUCACHE_MSTEAMS])
+          ndpi_lru_add_to_cache(ndpi_str->lru_caches[NDPI_LRUCACHE_MSTEAMS],
                                 make_msteams_key(core, 1 /* client */),
                                 0 /* dummy */,
                                 ndpi_get_current_time(core));
@@ -9484,11 +9410,11 @@ static void ndpi_reconcile_protocols(struct ndpi_detection_module_struct *ndpi_s
       */
       if((core->guessed_protocol_id_by_ip == NDPI_PROTOCOL_MICROSOFT_AZURE)
          && (core->detected_protocol_stack[1] == NDPI_PROTOCOL_UNKNOWN) /* No master */
-         && ndpi_str->msteams_cache
+         && ndpi_str->lru_caches[NDPI_LRUCACHE_MSTEAMS]
          ) {
         u_int16_t dummy;
 
-        if(ndpi_lru_find_cache(ndpi_str->msteams_cache,
+        if(ndpi_lru_find_cache(ndpi_str->lru_caches[NDPI_LRUCACHE_MSTEAMS],
                                make_msteams_key(core, 1 /* client */),
                                &dummy, 0 /* Don't remove it as it can be used for other connections */,
                                ndpi_get_current_time(core))) {
@@ -9581,7 +9507,7 @@ int search_into_bittorrent_cache(struct ndpi_detection_module_struct *ndpi_struc
   if(flow->metadata.bt_check_performed /* Do the check once */)
     return(0);
 
-  if(ndpi_struct->bittorrent_cache) {
+  if(ndpi_struct->lru_caches[NDPI_LRUCACHE_BITTORRENT]) {
     u_int16_t cached_proto;
     u_int8_t found = 0;
     u_int64_t key, key1, key2;
@@ -9593,9 +9519,9 @@ int search_into_bittorrent_cache(struct ndpi_detection_module_struct *ndpi_struc
     key1 = make_bittorrent_host_key(flow, 1, 0), key2 = make_bittorrent_host_key(flow, 0, 0);
 
     found =
-      ndpi_lru_find_cache(ndpi_struct->bittorrent_cache, key, &cached_proto, 0 /* Don't remove it as it can be used for other connections */, ndpi_get_current_time(&flow->core))
-      || ndpi_lru_find_cache(ndpi_struct->bittorrent_cache, key1, &cached_proto, 0     /* Don't remove it as it can be used for other connections */, ndpi_get_current_time(&flow->core))
-      || ndpi_lru_find_cache(ndpi_struct->bittorrent_cache, key2, &cached_proto, 0     /* Don't remove it as it can be used for other connections */, ndpi_get_current_time(&flow->core));
+      ndpi_lru_find_cache(ndpi_struct->lru_caches[NDPI_LRUCACHE_BITTORRENT], key, &cached_proto, 0 /* Don't remove it as it can be used for other connections */, ndpi_get_current_time(&flow->core))
+      || ndpi_lru_find_cache(ndpi_struct->lru_caches[NDPI_LRUCACHE_BITTORRENT], key1, &cached_proto, 0     /* Don't remove it as it can be used for other connections */, ndpi_get_current_time(&flow->core))
+      || ndpi_lru_find_cache(ndpi_struct->lru_caches[NDPI_LRUCACHE_BITTORRENT], key2, &cached_proto, 0     /* Don't remove it as it can be used for other connections */, ndpi_get_current_time(&flow->core));
 
 #ifdef BITTORRENT_CACHE_DEBUG
     printf("[BitTorrent] *** [%s] SEARCHING ports %u / %u [0x%llx][0x%llx][0x%llx][found: %u]\n",
@@ -9614,21 +9540,23 @@ int search_into_bittorrent_cache(struct ndpi_detection_module_struct *ndpi_struc
 
 static void check_tcp_flags(struct ndpi_detection_module_struct *ndpi_struct, struct ndpi_flow_struct *flow) {
   // printf("[TOTAL] %u / %u [tot: %u]\n", flow->core.packet_direction_complete_counter[0], flow->core.packet_direction_complete_counter[1], flow->core.all_packets_counter);
-  bool is_probing = false;
+  const char *issue = NULL, *reason = NULL;
 
   if((flow->metadata.l4.tcp.cli2srv_tcp_flags & TH_SYN)
      && (flow->metadata.l4.tcp.srv2cli_tcp_flags & TH_RST)
      && (flow->core.packet_counter == 0 /* Ignore connections terminated by RST but that exchanged data (3WH + RST) */))
-    ndpi_set_risk(ndpi_struct, &flow->core, NDPI_TCP_ISSUES, "Connection refused (server)"), is_probing = true;
+    issue = "Connection refused (server)", reason = "Server answered the SYN with a RST, no data exchanged";
   else if((flow->metadata.l4.tcp.cli2srv_tcp_flags & TH_SYN)
 	  && (flow->metadata.l4.tcp.cli2srv_tcp_flags & TH_RST)
 	  && (flow->core.packet_counter == 0 /* Ignore connections terminated by RST but that exchanged data (3WH + RST) */))
-    ndpi_set_risk(ndpi_struct, &flow->core, NDPI_TCP_ISSUES, "Connection refused (client)"), is_probing = true;
+    issue = "Connection refused (client)", reason = "Client sent SYN then RST, no data exchanged";
   else if((flow->metadata.l4.tcp.srv2cli_tcp_flags & TH_RST) && (flow->core.packet_direction_complete_counter[1 /* server -> client */] == 1))
-    ndpi_set_risk(ndpi_struct, &flow->core, NDPI_TCP_ISSUES, "Connection refused"), is_probing = true;
+    issue = "Connection refused", reason = "Server replied only with a RST";
 
-  if(is_probing)
-    ndpi_set_risk(ndpi_struct, &flow->core, NDPI_PROBING_ATTEMPT, "TCP probing attempt");
+  if(reason) {
+    ndpi_set_risk(ndpi_struct, &flow->core, NDPI_TCP_ISSUES, (char*)issue);
+    ndpi_set_risk(ndpi_struct, &flow->core, NDPI_PROBING_ATTEMPT, (char*)reason);
+  }
 }
 
 /* ******************************************************************** */
@@ -9682,7 +9610,7 @@ static void check_probing_attempt(struct ndpi_detection_module_struct *ndpi_str,
 	switch(flow->core.detected_protocol_stack[0]) {
 	case NDPI_PROTOCOL_SSH:
 	  if(flow->metadata.protos.ssh.hassh_server[0] == '\0')
-	    ndpi_set_risk(ndpi_str, &flow->core, NDPI_PROBING_ATTEMPT, "SSH Probing");
+	    ndpi_set_risk(ndpi_str, &flow->core, NDPI_PROBING_ATTEMPT, "SSH probing: SSH session without server key exchange (no HASSH)");
 	  break;
 
 	case NDPI_PROTOCOL_TLS:
@@ -9691,7 +9619,7 @@ static void check_probing_attempt(struct ndpi_detection_module_struct *ndpi_str,
 	case NDPI_PROTOCOL_MAIL_IMAPS:
 	case NDPI_PROTOCOL_DTLS:
 	  if(flow->core.host_server_name == NULL)
-	    ndpi_set_risk(ndpi_str, &flow->core, NDPI_PROBING_ATTEMPT, "TLS Probing");
+	    ndpi_set_risk(ndpi_str, &flow->core, NDPI_PROBING_ATTEMPT, "TLS probing: TLS session without server name (no SNI)");
 	  break;
 	}
       }
@@ -9960,9 +9888,19 @@ static void internal_giveup(struct ndpi_detection_module_struct *ndpi_struct,
       }
     }
 
-    if(trigger_risk)
-      ndpi_set_risk(ndpi_struct, &flow->core, NDPI_MISMATCHING_PROTOCOL_WITH_IP,
-		    "nDPI protocol does not match the server IP address");
+    if(trigger_risk) {
+      char buf[128];
+      char *detected = ndpi_get_proto_name(ndpi_struct, flow->core.detected_protocol_stack[0]);
+
+      if(flow->core.guessed_protocol_id_by_ip == NDPI_PROTOCOL_UNKNOWN)
+	snprintf(buf, sizeof(buf), "%s protocol detected but server IP is not a known %s address",
+		 detected, detected);
+      else
+	snprintf(buf, sizeof(buf), "%s protocol detected but server IP belongs to %s",
+		 detected, ndpi_get_proto_name(ndpi_struct, flow->core.guessed_protocol_id_by_ip));
+
+      ndpi_set_risk(ndpi_struct, &flow->core, NDPI_MISMATCHING_PROTOCOL_WITH_IP, buf);
+    }
   }
 
   NDPI_DTRACE5(flow_classified,
@@ -10012,8 +9950,8 @@ static void ndpi_internal_detection_giveup(struct ndpi_detection_module_struct *
   }
   /* Does it looks like some Mining protocols? */
   if(flow->core.detected_protocol_stack[0] == NDPI_PROTOCOL_UNKNOWN &&
-     ndpi_str->mining_cache &&
-     ndpi_lru_find_cache(ndpi_str->mining_cache, mining_make_lru_cache_key(flow),
+     ndpi_str->lru_caches[NDPI_LRUCACHE_MINING] &&
+     ndpi_lru_find_cache(ndpi_str->lru_caches[NDPI_LRUCACHE_MINING], mining_make_lru_cache_key(flow),
 			 &cached_proto, 0 /* Don't remove it as it can be used for other connections */,
 			 ndpi_get_current_time(&flow->core))) {
     ndpi_set_detected_protocol(ndpi_str, &flow->core, cached_proto, NDPI_PROTOCOL_UNKNOWN, NDPI_CONFIDENCE_DPI_PARTIAL_CACHE);
@@ -10447,6 +10385,7 @@ static void ndpi_reset_packet_line_info(struct ndpi_packet_struct *packet) {
     packet->man.ptr = NULL, packet->man.len = 0;
     packet->mx.ptr = NULL, packet->mx.len = 0;
     packet->st.ptr = NULL, packet->st.len = 0;
+    packet->transfer_encoding_line.ptr = NULL, packet->transfer_encoding_line.len = 0;
 }
 
 /* ********************************************************************************* */
@@ -10549,6 +10488,28 @@ static int check_protocol_port_mismatch_exceptions(default_ports_tree_node_t *ex
       return(1); /* This is a reasonable exception */
       break;
     }
+  }
+
+  /*
+    STARTTLS: a plaintext mail protocol upgraded to TLS on its own port
+    (e.g. SMTP on 25/587, IMAP on 143, POP3 on 110)
+  */
+  switch(expected_proto->proto_idx) {
+  case NDPI_PROTOCOL_MAIL_SMTP:
+    if(returned_proto->master_protocol == NDPI_PROTOCOL_MAIL_SMTPS ||
+       returned_proto->app_protocol == NDPI_PROTOCOL_MAIL_SMTPS)
+      return(1);
+    break;
+  case NDPI_PROTOCOL_MAIL_IMAP:
+    if(returned_proto->master_protocol == NDPI_PROTOCOL_MAIL_IMAPS ||
+       returned_proto->app_protocol == NDPI_PROTOCOL_MAIL_IMAPS)
+      return(1);
+    break;
+  case NDPI_PROTOCOL_MAIL_POP:
+    if(returned_proto->master_protocol == NDPI_PROTOCOL_MAIL_POPS ||
+       returned_proto->app_protocol == NDPI_PROTOCOL_MAIL_POPS)
+      return(1);
+    break;
   }
 
   return(0);
@@ -10656,8 +10617,8 @@ static void fpc_check_eval(struct ndpi_detection_module_struct *ndpi_str,
   }
 
   /* Check via fpc DNS cache */
-  if(ndpi_str->fpc_dns_cache &&
-     ndpi_lru_find_cache(ndpi_str->fpc_dns_cache, fpc_dns_cache_key_from_flow(flow),
+  if(ndpi_str->lru_caches[NDPI_LRUCACHE_FPC_DNS] &&
+     ndpi_lru_find_cache(ndpi_str->lru_caches[NDPI_LRUCACHE_FPC_DNS], fpc_dns_cache_key_from_flow(flow),
                          &fpc_dns_cached_proto, 0 /* Don't remove it as it can be used for other connections */,
                          ndpi_get_current_time(&flow->core))) {
     fpc_update(ndpi_str, flow, NDPI_PROTOCOL_UNKNOWN,
@@ -10675,38 +10636,38 @@ static void fpc_check_eval(struct ndpi_detection_module_struct *ndpi_str,
 
 /* ********************************************************************************* */
 
-static char* ndpi_expected_ports_str(ndpi_port_range *default_ports, char *str, u_int str_len) {
-  int rc;
+static char* ndpi_expected_ports_str(struct ndpi_detection_module_struct *ndpi_str,
+                                     struct ndpi_flow_struct *flow,
+                                     u_int16_t proto_id,
+                                     ndpi_port_range *default_ports,
+                                     char *str, u_int str_len) {
+  u_int8_t i, num_ports = 0;
+  int offset, rc;
 
-  str[0] = '\0';
+  offset = snprintf(str, str_len, "%s expected on port ", ndpi_get_proto_name(ndpi_str, proto_id));
 
-  if(default_ports[0].port_low != 0) {
-    u_int8_t i, offset;
+  for(i=0; (i<MAX_DEFAULT_PORTS) && (default_ports[i].port_low != 0) && (offset < (int)str_len); i++) {
+    if(default_ports[i].is_custom)
+      continue;
 
-    offset = snprintf(str, str_len, "Expected on port ");
+    if(default_ports[i].port_low == default_ports[i].port_high)
+      rc = snprintf(&str[offset], str_len-offset, "%s%u",
+                    (num_ports > 0) ? "," : "",
+                    default_ports[i].port_low);
+    else
+      rc = snprintf(&str[offset], str_len-offset, "%s%u-%u",
+                    (num_ports > 0) ? "," : "",
+                    default_ports[i].port_low,
+                    default_ports[i].port_high);
 
-    for(i=0; (i<MAX_DEFAULT_PORTS) && (default_ports[i].port_low != 0); i++) {
-      if(default_ports[i].is_custom)
-        continue;
+    if(rc <= 0)
+      break;
 
-      if(default_ports[i].port_low == default_ports[i].port_high)
-        rc = snprintf(&str[offset], str_len-offset, "%s%u",
-		      (i > 0) ? "," : "",
-		      default_ports[i].port_low);
-      else
-        rc = snprintf(&str[offset], str_len-offset, "%s%u-%u",
-                      (i > 0) ? "," : "",
-                      default_ports[i].port_low,
-                      default_ports[i].port_high);
-
-      if(rc > 0)
-	offset += rc;
-      else
-	break;
-    }
-
-    str[offset] = '\0';
+    offset += rc, num_ports++;
   }
+
+  if(offset < (int)str_len)
+    snprintf(&str[offset], str_len-offset, ", using port %u", ntohs(flow->core.s_port));
 
   return(str);
 }
@@ -10732,10 +10693,18 @@ static void check_proto_on_non_std_port_risk(struct ndpi_detection_module_struct
 
   /* Exceptions:
       * STUN has a default port (used for TURN) but all p2p traffic is on random ports
+      * Bittorrent has some default ports (used mainly for the trackers) but all "real"
+        p2p traffic might be on random ports
       * OOkla aggressive detection is over TLS but on port 8080 (which is not a default port)
+      * PROFINET/IO has a default port (34964), but it is used only by the first requests
+        (connect, implicit read, EPM): responses and all the following calls use dynamic ports
    */
   if(proto.master_protocol == NDPI_PROTOCOL_STUN ||
      proto.app_protocol == NDPI_PROTOCOL_STUN)
+    return;
+  if(proto.app_protocol == NDPI_PROTOCOL_BITTORRENT)
+    return;
+  if(proto.app_protocol == NDPI_PROTOCOL_PROFINET_IO)
     return;
   if(proto.app_protocol == NDPI_PROTOCOL_OOKLA &&
      flow->core.confidence == NDPI_CONFIDENCE_DPI_AGGRESSIVE)
@@ -10784,7 +10753,7 @@ static void check_proto_on_non_std_port_risk(struct ndpi_detection_module_struct
         if((r == NULL)
            || ((r->proto_idx != proto.app_protocol) && (r->proto_idx != proto.master_protocol))) {
           if(default_ports && (default_ports[0].port_low != 0)) {
-            char str[64];
+            char str[128];
             int only_custom = 1;
 
             /* "Default ports" set via custom rules are ignored */
@@ -10794,7 +10763,9 @@ static void check_proto_on_non_std_port_risk(struct ndpi_detection_module_struct
 
             if(!only_custom)
               ndpi_set_risk(ndpi_str, &flow->core, NDPI_KNOWN_PROTOCOL_ON_NON_STANDARD_PORT,
-                            ndpi_expected_ports_str(default_ports, str, sizeof(str)));
+                            ndpi_expected_ports_str(ndpi_str, flow,
+                                                    proto.master_protocol ? proto.master_protocol : proto.app_protocol,
+                                                    default_ports, str, sizeof(str)));
           }
         }
       }
@@ -10841,7 +10812,7 @@ static void check_proto_on_non_std_port_risk(struct ndpi_detection_module_struct
             default_ports = NULL;
 
           if(default_ports && (default_ports[0].port_low != 0)) {
-            char str[64];
+            char str[128];
             int only_custom = 1;
 
             /* "Default ports" set via custom rules are ignored */
@@ -10851,7 +10822,9 @@ static void check_proto_on_non_std_port_risk(struct ndpi_detection_module_struct
 
             if(!only_custom)
               ndpi_set_risk(ndpi_str, &flow->core, NDPI_KNOWN_PROTOCOL_ON_NON_STANDARD_PORT,
-                            ndpi_expected_ports_str(default_ports, str, sizeof(str)));
+                            ndpi_expected_ports_str(ndpi_str, flow,
+                                                    proto.master_protocol ? proto.master_protocol : proto.app_protocol,
+                                                    default_ports, str, sizeof(str)));
           }
         }
       }
@@ -10893,6 +10866,10 @@ static void ndpi_internal_detection_process_packet(struct ndpi_detection_module_
   if(ndpi_str->cfg.max_packets_to_process > 0 &&
      flow->core.num_processed_pkts >= ndpi_str->cfg.max_packets_to_process &&
      flow->core.state != NDPI_STATE_MONITORING) {
+
+    /* The per-flow DPI limit is authoritative. Clear any pending extra
+       dissector so readers can observe that this flow is complete. */
+    flow->core.extra_packets_func = NULL;
 
     /* Reason: too many packets */
     /* We are stopping and we might not have a proper classification:
@@ -11010,7 +10987,7 @@ ret_protocols:
      flow->core.detected_protocol_stack[0] != NDPI_PROTOCOL_UNKNOWN) {
     fill_protocol_category_and_breed(ndpi_str, flow);
   }
-  
+
   if(flow->core.breed == NDPI_PROTOCOL_UNRATED) {
     ndpi_master_app_protocol proto;
     proto.app_protocol = flow->core.detected_protocol_stack[0];
@@ -11110,7 +11087,7 @@ ndpi_protocol ndpi_detection_process_packet(struct ndpi_detection_module_struct 
 
   if(!flow || !ndpi_str || ndpi_str->finalized != 1) {
     ndpi_protocol ret;
-    
+
     memset(&ret, 0, sizeof(ret));
     return(ret);
   }
@@ -11174,6 +11151,8 @@ static void parse_single_packet_line(struct ndpi_detection_module_struct *ndpi_s
                                      { NULL, NULL}};
   struct header_line headers_n[] = { { "NT:", &packet->nt },
                                      { "NTS:", &packet->nts },
+                                     { NULL, NULL}};
+  struct header_line headers_t[] = { { "Transfer-Encoding:", &packet->transfer_encoding_line },
                                      { NULL, NULL}};
 
   line = &packet->line[packet->parsed_lines];
@@ -11246,6 +11225,10 @@ static void parse_single_packet_line(struct ndpi_detection_module_struct *ndpi_s
   case 'n':
   case 'N':
     hs = headers_n;
+    break;
+  case 't':
+  case 'T':
+    hs = headers_t;
     break;
   default:
     return;
@@ -11419,11 +11402,12 @@ void ndpi_set_detected_protocol_keeping_master(struct ndpi_detection_module_stru
 
 /* ********************************************************************************* */
 
-void ndpi_set_detected_protocol(struct ndpi_detection_module_struct *ndpi_str,
-				struct ndpi_flow_core_struct *core,
-				u_int16_t upper_detected_protocol, u_int16_t lower_detected_protocol,
-				ndpi_confidence_t confidence) {
-
+void ndpi_set_detected_protocol_internal(struct ndpi_detection_module_struct *ndpi_str,
+					 struct ndpi_flow_core_struct *core,
+					 u_int16_t upper_detected_protocol, u_int16_t lower_detected_protocol,
+					 ndpi_confidence_t confidence,
+					 bool update_stack) {
+  
   if(core->state == NDPI_STATE_MONITORING) {
     NDPI_LOG_ERR(ndpi_str, "Impossible to update classification while in monitoring state! %d/%d->%d/%d\n",
                  core->detected_protocol_stack[1], core->detected_protocol_stack[0],
@@ -11435,10 +11419,24 @@ void ndpi_set_detected_protocol(struct ndpi_detection_module_struct *ndpi_str,
 			   lower_detected_protocol, confidence);
   ndpi_reconcile_protocols(ndpi_str, core);
 
-  proto_stack_update(&core->protocol_stack,
-		     core->detected_protocol_stack[1], core->detected_protocol_stack[0]);
-
+  if(update_stack)
+    proto_stack_update(&core->protocol_stack,
+		       core->detected_protocol_stack[1], core->detected_protocol_stack[0]);
+  else
+    core->protocol_stack.protos_num = 1, core->protocol_stack.protos[1] = NDPI_PROTOCOL_UNKNOWN;;
+  
   core->state = NDPI_STATE_PARTIAL;
+}
+
+/* ********************************************************************************* */
+
+void ndpi_set_detected_protocol(struct ndpi_detection_module_struct *ndpi_str,
+				struct ndpi_flow_core_struct *core,
+				u_int16_t upper_detected_protocol, u_int16_t lower_detected_protocol,
+				ndpi_confidence_t confidence) {
+
+  ndpi_set_detected_protocol_internal(ndpi_str, core, upper_detected_protocol, lower_detected_protocol,
+				      confidence, true /*  update_stack */);  
 }
 
 /* ********************************************************************************* */
@@ -11543,6 +11541,15 @@ static void proto_stack_update(struct ndpi_proto_stack *s, u_int16_t lower_proto
   if(s->protos_num >= 2 &&
      (s->protos[s->protos_num - 1] == upper_proto)) {
     s->protos_num--;
+  }
+  /* NETBIOS/SMBV23 + SMBV23/POWERSHELL -> SMBV23/POWERSHELL */
+  if(s->protos_num == 2 &&
+     s->protos[0] == NDPI_PROTOCOL_NETBIOS &&
+     s->protos[1] == NDPI_PROTOCOL_SMBV23 &&
+     lower_proto == NDPI_PROTOCOL_SMBV23) {
+    s->protos[0] = NDPI_PROTOCOL_SMBV23;
+    s->protos[1] = NDPI_PROTOCOL_UNKNOWN;
+    s->protos_num = 1;
   }
   /* RDP + TLS/RDP -> RDP/TLS */
   if(s->protos_num == 1 &&
@@ -12644,11 +12651,11 @@ u_int16_t ndpi_match_host_subprotocol(struct ndpi_detection_module_struct *ndpi_
       ookla_add_to_cache(ndpi_str, core);
     }
   }
-  
+
   if(!category_or_breed_depends_on_master(master_protocol_id) &&
      ret_match->protocol_category != NDPI_PROTOCOL_CATEGORY_UNSPECIFIED)
     core->category = ret_match->protocol_category;
-  
+
   if(ret_match->protocol_breed != NDPI_PROTOCOL_UNRATED)
     core->breed = ret_match->protocol_breed;
 
@@ -12981,7 +12988,7 @@ static int enough(int a, int b) {
 
 /* ******************************************************************** */
 
-u_int8_t ends_with(struct ndpi_detection_module_struct *ndpi_struct,
+u_int8_t ndpi_ends_with(struct ndpi_detection_module_struct *ndpi_struct,
                    char *str, char *ends) {
   u_int str_len = str ? strlen(str) : 0;
   u_int8_t ends_len = strlen(ends);
@@ -13052,12 +13059,12 @@ int ndpi_check_dga_name(struct ndpi_detection_module_struct *ndpi_str,
     if((!name)
        || (strchr(name, '_') != NULL)
        || (strchr(name, '-') != NULL)
-       || (ends_with(ndpi_str, name, "in-addr.arpa"))
-       || (ends_with(ndpi_str, name, "ip6.arpa"))
+       || (ndpi_ends_with(ndpi_str, name, "in-addr.arpa"))
+       || (ndpi_ends_with(ndpi_str, name, "ip6.arpa"))
        /* Ignore TLD .local .lan and .home */
-       || (ends_with(ndpi_str, name, ".local"))
-       || (ends_with(ndpi_str, name, ".lan"))
-       || (ends_with(ndpi_str, name, ".home"))
+       || (ndpi_ends_with(ndpi_str, name, ".local"))
+       || (ndpi_ends_with(ndpi_str, name, ".lan"))
+       || (ndpi_ends_with(ndpi_str, name, ".home"))
        )
       return(0);
 
@@ -13212,7 +13219,7 @@ int ndpi_check_dga_name(struct ndpi_detection_module_struct *ndpi_str,
 
 	if((word_len = strlen(word)) < 5) continue;
 
-	if((word_len < 10) && (ends_with(ndpi_str, word, "cdn") /* Content Delivery Network ? */))
+	if((word_len < 10) && (ndpi_ends_with(ndpi_str, word, "cdn") /* Content Delivery Network ? */))
 	  continue; /* Ignore names (not too long) that end with cdn [ ssl.p.jwpcdn.com or www.awxcdn.com ] */
 
 	NDPI_LOG_DBG2(ndpi_str, "[DGA] word(%s) [%s][len: %u]\n", word, name, (unsigned int)strlen(word));
@@ -13617,14 +13624,14 @@ char *ndpi_hostname_sni_set(struct ndpi_flow_struct *flow,
 
   if(value == NULL || value_len == 0) return(NULL);
   if(flow->core.host_server_name != NULL) ndpi_free(flow->core.host_server_name);
-  
+
   flow->core.host_server_name = dst = (char*)ndpi_strndup((const char*)value, value_len);
   if(flow->core.host_server_name == NULL) return(NULL);
-  
+
   if(normalize) {
     for(i = 0; i < value_len; i++) {
       char c = value[i];
-      
+
       if(!c) break;
       if(normalize & NDPI_HOSTNAME_NORM_LC) c = tolower(c);
       if(normalize & NDPI_HOSTNAME_NORM_REPLACE_IC) {

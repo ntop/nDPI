@@ -8,6 +8,7 @@ LRU cache tls_cert:   0/0/0 (insert/search/found)
 LRU cache mining:     0/0/0 (insert/search/found)
 LRU cache msteams:    0/0/0 (insert/search/found)
 LRU cache fpc_dns:    0/1/0 (insert/search/found)
+LRU cache signal:     0/0/0 (insert/search/found)
 Automa host:          2/0 (search/found)
 Automa domain:        1/0 (search/found)
 Automa tls cert:      0/0 (search/found)
@@ -33,4 +34,4 @@ Fun                             12 846           1
 
 Media                           12 846           1            
 
-	1	TCP 192.0.2.10:40000 <-> 198.51.100.20:80 [proto: 7.291/HTTP.MpegDash][Stack: HTTP.MpegDash][IP: 0/Unknown][ClearText][Confidence: DPI][FPC: 0/Unknown, Confidence: Unknown][DPI packets: 5][cat: Media/1][Breed: Fun][3 pkts/229 bytes <-> 9 pkts/617 bytes][Goodput ratio: 29/21][0.01 sec][Hostname/SNI: media.example][bytes ratio: -0.459 (Download)][IAT c2s/s2c min/avg/max/stddev: 0/0 1/1 2/3 1/1][Pkt Len c2s/s2c min/avg/max/stddev: 54/54 76/69 121/71 32/5][URL: media.example/sample.mp4][StatusCode: 200][User-Agent: test][Risk: ** HTTP Susp User-Agent **** Malicious Fingerprint **][Risk Score: 200][Risk Info: Massive scanner detected (probably zmap);Suspicious Log4J][TCP Fingerprint: 2_64_65535_e3b0c44298fc/Unknown][PLAIN TEXT (GET /sample.mp4 HTTP/1.1)][Plen Bins: 88,0,11,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+	1	TCP 192.0.2.10:40000 <-> 198.51.100.20:80 [proto: 7.291/HTTP.MpegDash][Stack: HTTP.MpegDash][IP: 0/Unknown][ClearText][Confidence: DPI][FPC: 0/Unknown, Confidence: Unknown][DPI packets: 5][cat: Media/1][Breed: Fun][3 pkts/229 bytes <-> 9 pkts/617 bytes][Goodput ratio: 29/21][0.01 sec][Hostname/SNI: media.example][bytes ratio: -0.459 (Download)][IAT c2s/s2c min/avg/max/stddev: 0/0 1/1 2/3 1/1][Pkt Len c2s/s2c min/avg/max/stddev: 54/54 76/69 121/71 32/5][URL: media.example/sample.mp4][StatusCode: 200][User-Agent: test][Risk: ** HTTP Susp User-Agent **** Malicious Fingerprint **][Risk Score: 200][Risk Info: Massive scanner detected (probably zmap);Suspicious Log4J][TCP Fingerprint: 2_64_65535_00000000/Unknown][MSS: 0][PLAIN TEXT (GET /sample.mp4 HTTP/1.1)][Plen Bins: 88,0,11,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]

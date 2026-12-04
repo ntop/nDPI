@@ -111,8 +111,10 @@ static int tls_keep_extra_dissection_tcp(struct ndpi_detection_module_struct *nd
      || (flow->metadata.l4.tcp.tls.app_data_seen[0] == 1 && flow->metadata.l4.tcp.tls.app_data_seen[1] == 1)
 
      /* Handshake on one direction and Application Data on the other */
-     || ((flow->metadata.protos.tls_quic.client_hello_processed && flow->metadata.l4.tcp.tls.app_data_seen[!flow->metadata.protos.tls_quic.ch_direction] == 1) ||
-	 (flow->metadata.protos.tls_quic.server_hello_processed && flow->metadata.l4.tcp.tls.app_data_seen[flow->metadata.protos.tls_quic.ch_direction] == 1))
+     || ((flow->metadata.protos.tls_quic.client_hello_processed
+	  && flow->metadata.l4.tcp.tls.app_data_seen[!flow->metadata.protos.tls_quic.ch_direction] == 1) ||
+	 (flow->metadata.protos.tls_quic.server_hello_processed
+	  && flow->metadata.l4.tcp.tls.app_data_seen[flow->metadata.protos.tls_quic.ch_direction] == 1))
      ) {
     return 0;
   }
@@ -402,6 +404,7 @@ static int tls_obfuscated_heur_search(struct ndpi_detection_module_struct* ndpi_
 static int tls_obfuscated_heur_search_again(struct ndpi_detection_module_struct* ndpi_struct,
 					    struct ndpi_flow_struct* flow) {
   int rc;
+  u_int16_t app_proto;
 
   NDPI_LOG_DBG2(ndpi_struct, "TLS-Obf-Heur: extra dissection\n");
 
@@ -420,8 +423,15 @@ static int tls_obfuscated_heur_search_again(struct ndpi_detection_module_struct*
           before to start marking the flows to that address
         * consider the number of burst after TLS handshake (see Fig 8 paper) */
 
+    if(ndpi_struct->cfg.tls_subclassification_by_ip &&
+       ndpi_struct->proto_defaults[flow->core.guessed_protocol_id_by_ip].protoCategory == NDPI_PROTOCOL_CATEGORY_VPN) {
+      app_proto = flow->core.guessed_protocol_id_by_ip;
+    } else {
+      app_proto = NDPI_PROTOCOL_UNKNOWN;
+    }
+
     if(flow->core.detected_protocol_stack[0] == NDPI_PROTOCOL_UNKNOWN) {
-      ndpi_set_detected_protocol(ndpi_struct, &flow->core, NDPI_PROTOCOL_TLS, NDPI_PROTOCOL_UNKNOWN, NDPI_CONFIDENCE_DPI_AGGRESSIVE);
+      ndpi_set_detected_protocol(ndpi_struct, &flow->core, app_proto, NDPI_PROTOCOL_TLS, NDPI_CONFIDENCE_DPI_AGGRESSIVE);
       ndpi_set_risk(ndpi_struct, &flow->core, NDPI_OBFUSCATED_TRAFFIC, "Obfuscated TLS traffic");
     } else {
       flow->core.confidence = NDPI_CONFIDENCE_DPI_AGGRESSIVE; /* Update the value */
@@ -434,7 +444,7 @@ static int tls_obfuscated_heur_search_again(struct ndpi_detection_module_struct*
 
     ndpi_master_app_protocol proto;
     proto.master_protocol = ndpi_get_master_proto(ndpi_struct, flow);
-    proto.app_protocol = NDPI_PROTOCOL_UNKNOWN;
+    proto.app_protocol = app_proto;
     flow->core.category = get_proto_category(ndpi_struct, proto);
     flow->core.breed = get_proto_breed(ndpi_struct, proto);
   }
@@ -646,18 +656,19 @@ static void checkTLSSubprotocol(struct ndpi_detection_module_struct *ndpi_struct
      flow->core.detected_protocol_stack[1] == NDPI_PROTOCOL_UNKNOWN) {
     /* Subprotocol not yet set */
 
-    if(ndpi_struct->tls_cert_cache) {
+    if(ndpi_struct->lru_caches[NDPI_LRUCACHE_TLS_CERT]) {
       u_int16_t cached_proto;
       u_int64_t key;
 
       key = make_tls_cert_key(packet, is_from_client);
 
-      if(ndpi_lru_find_cache(ndpi_struct->tls_cert_cache, key,
+      if(ndpi_lru_find_cache(ndpi_struct->lru_caches[NDPI_LRUCACHE_TLS_CERT], key,
 			     &cached_proto, 0 /* Don't remove it as it can be used for other connections */,
 			     ndpi_get_current_time(&flow->core))) {
         ndpi_master_app_protocol proto;
 
-	ndpi_set_detected_protocol(ndpi_struct, &flow->core, cached_proto, ndpi_get_master_proto(ndpi_struct, flow), NDPI_CONFIDENCE_DPI_CACHE);
+	ndpi_set_detected_protocol(ndpi_struct, &flow->core, cached_proto,
+				   ndpi_get_master_proto(ndpi_struct, flow), NDPI_CONFIDENCE_DPI_CACHE);
 	proto.master_protocol = ndpi_get_master_proto(ndpi_struct, flow);
 	proto.app_protocol = cached_proto;
 	flow->core.category = get_proto_category(ndpi_struct, proto);
@@ -1051,7 +1062,7 @@ void processCertificateElements(struct ndpi_detection_module_struct *ndpi_struct
 	      if(is_flowrisk_info_enabled(ndpi_struct, NDPI_TLS_CERTIFICATE_MISMATCH)) {
 	        char str[128];
 
-	        snprintf(str, sizeof(str), "%s vs %s", flow->core.host_server_name ? flow->core.host_server_name : "",
+	        snprintf(str, sizeof(str), "Requested %s (SNI) but certificate is for %s", flow->core.host_server_name ? flow->core.host_server_name : "",
 			 flow->metadata.protos.tls_quic.server_names);
 	        ndpi_set_risk(ndpi_struct, &flow->core, NDPI_TLS_CERTIFICATE_MISMATCH, str); /* Certificate mismatch */
 	      } else {
@@ -1088,10 +1099,10 @@ void processCertificateElements(struct ndpi_detection_module_struct *ndpi_struct
 	ndpi_check_subprotocol_risk(ndpi_struct, flow, proto_id);
 	ndpi_unset_risk(ndpi_struct, &flow->core, NDPI_NUMERIC_IP_HOST);
 
-	if(ndpi_struct->tls_cert_cache) {
+	if(ndpi_struct->lru_caches[NDPI_LRUCACHE_TLS_CERT]) {
 	  u_int64_t key = make_tls_cert_key(packet, 0 /* from the server */);
 
-	  ndpi_lru_add_to_cache(ndpi_struct->tls_cert_cache, key, proto_id, ndpi_get_current_time(&flow->core));
+	  ndpi_lru_add_to_cache(ndpi_struct->lru_caches[NDPI_LRUCACHE_TLS_CERT], key, proto_id, ndpi_get_current_time(&flow->core));
 	}
       }
     }
@@ -1183,7 +1194,9 @@ int processCertificate(struct ndpi_detection_module_struct *ndpi_struct,
 
   /* Now let's process each individual certificates */
   while(certificates_offset < certificates_length) {
-    u_int32_t certificate_len = (packet->payload[certificates_offset] << 16) + (packet->payload[certificates_offset+1] << 8) + packet->payload[certificates_offset+2];
+    u_int32_t certificate_len = (packet->payload[certificates_offset] << 16)
+      + (packet->payload[certificates_offset+1] << 8)
+      + packet->payload[certificates_offset+2];
 
     /* Invalid lenght */
     if((certificate_len == 0)
@@ -1208,7 +1221,6 @@ int processCertificate(struct ndpi_detection_module_struct *ndpi_struct,
 #endif
 
     if(num_certificates_found++ == 0) /* Dissect only the first certificate that is the one we care */ {
-
 #ifdef DEBUG_CERTIFICATE_HASH
       {
 	u_int32_t i;
@@ -1238,6 +1250,7 @@ int processCertificate(struct ndpi_detection_module_struct *ndpi_struct,
         char sha1_str[20 /* sha1_siz */ * 2 + 1];
         static const char hexalnum[] = "0123456789ABCDEF";
         size_t i;
+
         for (i = 0; i < sha1_siz; ++i) {
           u_int8_t lower = (sha1[i] & 0x0F);
           u_int8_t upper = (sha1[i] & 0xF0) >> 4;
@@ -1251,7 +1264,8 @@ int processCertificate(struct ndpi_detection_module_struct *ndpi_struct,
 #endif
 
         if(ndpi_struct->malicious_sha1_hashmap != NULL) {
-          u_int16_t rc1 = ndpi_hash_find_entry(ndpi_struct->malicious_sha1_hashmap, sha1_str, sha1_siz * 2, NULL);
+          u_int16_t rc1 = ndpi_hash_find_entry(ndpi_struct->malicious_sha1_hashmap,
+					       sha1_str, sha1_siz * 2, NULL);
 
           if(rc1 == 0)
             ndpi_set_risk(ndpi_struct, &flow->core, NDPI_MALICIOUS_SHA1_CERTIFICATE, sha1_str);
@@ -1275,6 +1289,22 @@ static void handleTLSBlockStat(struct ndpi_detection_module_struct *ndpi_struct,
 			       u_int16_t block_len) {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
 
+  if(is_monitoring_enabled(ndpi_struct, NDPI_PROTOCOL_TLS)) {
+    if(flow->core.l4_proto == IPPROTO_TCP) {
+      if(flow->metadata.monit == NULL)
+	flow->metadata.monit = ndpi_calloc(1, sizeof(struct ndpi_metadata_monitoring));
+
+      if(flow->metadata.monit) {
+	if(flow->metadata.monit->protos.tls_quic.num_blocks < MAX_NUM_TLS_MONITORED_BLOCKS) {
+	  struct ndpi_tls_block_core b = { record_type, block_len };
+
+	  if(packet->packet_direction == 1 /* srv -> cli */) b.len *= -1;
+	  flow->metadata.monit->protos.tls_quic.blocks[flow->metadata.monit->protos.tls_quic.num_blocks++] = b;
+	}
+      }
+    }
+  }
+
   if(flow->core.l4_proto == IPPROTO_TCP &&
      ndpi_struct->cfg.tls_max_num_blocks_to_analyze != 0) {
     if(flow->metadata.l4.tcp.tls.tls_blocks == NULL) {
@@ -1285,7 +1315,6 @@ static void handleTLSBlockStat(struct ndpi_detection_module_struct *ndpi_struct,
 
     if((flow->metadata.l4.tcp.tls.tls_blocks != NULL)
        && (flow->metadata.l4.tcp.tls.num_tls_blocks < ndpi_struct->cfg.tls_max_num_blocks_to_analyze)) {
-
       int32_t blen;
       u_int32_t tdelta;
       u_int16_t enc_block_type;
@@ -1300,20 +1329,27 @@ static void handleTLSBlockStat(struct ndpi_detection_module_struct *ndpi_struct,
 
       if(packet->packet_direction == 1 /* srv -> cli */) blen *= -1;
 
-      flow->metadata.l4.tcp.tls.tls_blocks[flow->metadata.l4.tcp.tls.num_tls_blocks].len = blen,
+      flow->metadata.l4.tcp.tls.tls_blocks[flow->metadata.l4.tcp.tls.num_tls_blocks].core.len = blen,
          flow->metadata.l4.tcp.tls.tls_blocks[flow->metadata.l4.tcp.tls.num_tls_blocks].msec_delta =
         (tdelta > 0xFFFF) ?  0xFFFF : (u_int16_t)tdelta,
-        flow->metadata.l4.tcp.tls.tls_blocks[flow->metadata.l4.tcp.tls.num_tls_blocks].same_pkt = same_packet ? 1 : 0;
-      flow->metadata.l4.tcp.tls.tls_blocks[flow->metadata.l4.tcp.tls.num_tls_blocks++].block_type = enc_block_type;
+        flow->metadata.l4.tcp.tls.tls_blocks[flow->metadata.l4.tcp.tls.num_tls_blocks].same_pkt = (*same_packet) ? 1 : 0;
+      flow->metadata.l4.tcp.tls.tls_blocks[flow->metadata.l4.tcp.tls.num_tls_blocks++].core.block_type = enc_block_type;
 
       flow->metadata.l4.tcp.tls.last_tls_block_time_ms = ndpi_struct->packet.current_time_ms;
     }
   }
+
   if(*same_packet == false)
     *same_packet = true;
 }
 
 /* **************************************** */
+
+/* A HelloRetryRequest is a ServerHello with this random (RFC 8446 4.1.3) */
+static const u_int8_t hello_retry_request_random[32] = {
+  0xCF, 0x21, 0xAD, 0x74, 0xE5, 0x9A, 0x61, 0x11, 0xBE, 0x1D, 0x8C, 0x02, 0x1E, 0x65, 0xB8, 0x91,
+  0xC2, 0xA2, 0x11, 0x16, 0x7A, 0xBB, 0x8C, 0x5E, 0x07, 0x9E, 0x09, 0xE2, 0xC8, 0xA8, 0x33, 0x9C
+};
 
 static int processHandshakeTLSBlock(struct ndpi_detection_module_struct *ndpi_struct,
 				    struct ndpi_flow_struct *flow) {
@@ -1321,6 +1357,7 @@ static int processHandshakeTLSBlock(struct ndpi_detection_module_struct *ndpi_st
   int ret;
   int is_dtls = packet->udp || flow->metadata.stun.maybe_dtls;
   u_int8_t handshake_type = packet->payload[0];
+  int is_hrr;
 
 #ifdef DEBUG_TLS
   printf("[TLS] Processing block %u\n", packet->payload[0]);
@@ -1355,6 +1392,11 @@ static int processHandshakeTLSBlock(struct ndpi_detection_module_struct *ndpi_st
     break;
 
   case 0x02: /* Server Hello */
+    /* Version (2) and random (32) after the handshake header (4) */
+    is_hrr = !is_dtls && (packet->payload_packet_len >= 38) &&
+      (memcmp(&packet->payload[6], hello_retry_request_random, sizeof(hello_retry_request_random)) == 0);
+    flow->metadata.protos.tls_quic.hello_retry_request = is_hrr;
+
     flow->metadata.protos.tls_quic.server_hello_processed = 1;
     flow->metadata.protos.tls_quic.ch_direction = !packet->packet_direction;
     processClientServerHello(ndpi_struct, flow, 0);
@@ -1365,7 +1407,8 @@ static int processHandshakeTLSBlock(struct ndpi_detection_module_struct *ndpi_st
 	   flow->metadata.protos.tls_quic.ssl_version);
 #endif
 
-    if(!is_dtls && flow->metadata.protos.tls_quic.ssl_version >= 0x0304 /* TLS 1.3 */)
+    if(!is_dtls && !is_hrr /* The real ServerHello follows */
+       && flow->metadata.protos.tls_quic.ssl_version >= 0x0304 /* TLS 1.3 */)
       flow->core.tls_quic.certificate_processed = 1; /* No Certificate with TLS 1.3+ */
 
     if(is_dtls && flow->metadata.protos.tls_quic.ssl_version == 0xFEFC /* DTLS 1.3 */)
@@ -1390,7 +1433,33 @@ static int processHandshakeTLSBlock(struct ndpi_detection_module_struct *ndpi_st
         printf("[TLS] Certificate from client. Ignoring it\n");
 #endif
       }
+
       flow->core.tls_quic.certificate_processed = 1;
+    }
+    break;
+
+  case 0x0c: /* Server Key Exchange */
+    {
+      /*
+	ECDHE params: curve_type (1), named_curve (2), public key length (1),
+	public key, then (TLS 1.2) the signature algorithm (2)
+      */
+      u_int32_t hdr_len = is_dtls ? 12 : 4;
+      u_int32_t offset = hdr_len + 3;
+
+      if(offset < packet->payload_packet_len &&
+	 packet->payload[hdr_len] == 0x03 /* named_curve */) {
+	flow->metadata.protos.tls_quic.key_exchange_group =
+	  (packet->payload[hdr_len+1] << 8) + packet->payload[hdr_len+2];
+	offset += 1 + packet->payload[offset];
+
+	/* The signature algorithm is there only in (D)TLS 1.2: before, these bytes are the signature length */
+	if((offset + 2 <= packet->payload_packet_len) &&
+	   ((flow->metadata.protos.tls_quic.ssl_version == 0x0303 /* TLS 1.2 */) ||
+	    (flow->metadata.protos.tls_quic.ssl_version == 0xFEFD /* DTLS 1.2 */)))
+	  flow->metadata.protos.tls_quic.signature_algorithms =
+	    (packet->payload[offset] << 8) + packet->payload[offset+1];
+      }
     }
     break;
   }
@@ -1516,7 +1585,12 @@ int ndpi_search_tls_tcp_internal(struct ndpi_detection_module_struct *ndpi_struc
 #endif
 
     if(content_type == 0x14 /* Change Cipher Spec */) {
-      if(len == 6 &&
+      /*
+	After a HelloRetryRequest it is the TLS 1.3 dummy ChangeCipherSpec (RFC 8446 D.4):
+	the second ClientHello and ServerHello that follow it are in clear
+	(both sides send it before their second hello)
+      */
+      if(len == 6 && !flow->metadata.protos.tls_quic.hello_retry_request &&
          message->buffer[1] == 0x03 && /* TLS >= 1.0 */
          ((message->buffer[3] << 8) + (message->buffer[4])) == 1) {
 #ifdef DEBUG_TLS
@@ -1685,6 +1759,23 @@ int ndpi_search_tls_tcp_internal(struct ndpi_detection_module_struct *ndpi_struc
       flow->core.extra_packets_func = NULL;
 
       return(0); /* That's all */
+    /* PowerShell? */
+    } else if(ndpi_struct->cfg.powershell_aggressiveness && /* Feature enabled */
+              (!something_went_wrong &&
+               flow->core.tls_quic.certificate_processed == 1 &&
+               flow->metadata.protos.tls_quic.client_hello_processed == 1 &&
+               flow->metadata.protos.tls_quic.server_hello_processed == 1) && /* TLS handshake found without errors */
+              flow->core.detected_protocol_stack[0] == NDPI_PROTOCOL_TLS && /* No IMAPS/FTPS/... */
+              flow->core.detected_protocol_stack[1] == NDPI_PROTOCOL_UNKNOWN && /* No sub-classification */
+              ntohs(flow->core.s_port) == 5986 &&
+              flow->metadata.protos.tls_quic.advertised_alpns == NULL /* No ALPN on CH */ &&
+              !is_flow_addr_informative(flow) /* The server is likely on local networks */ ) {
+      ndpi_set_detected_protocol(ndpi_struct, &flow->core, NDPI_PROTOCOL_POWERSHELL, NDPI_PROTOCOL_TLS, NDPI_CONFIDENCE_DPI_AGGRESSIVE);
+
+      tls_match_ja4(ndpi_struct, flow);
+      flow->core.extra_packets_func = NULL;
+
+      return(0); /* That's all */
     /* Loook for TLS-in-TLS */
     } else if((ndpi_struct->cfg.tls_heuristics & NDPI_HEURISTICS_TLS_OBFUSCATED_TLS) && /* Feature enabled */
               (!something_went_wrong &&
@@ -1751,7 +1842,8 @@ static int ndpi_search_dtls_internal(struct ndpi_detection_module_struct *ndpi_s
 				     struct ndpi_flow_tls_quic_metadata_struct *tls) {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
   u_int32_t handshake_len, handshake_frag_off, handshake_frag_len;
-  u_int16_t p_len, processed;
+  u_int16_t p_len;
+  u_int32_t processed;
   const u_int8_t *p;
   u_int8_t no_dtls = 0, change_cipher_found = 0;
   message_t *message = NULL;
@@ -1771,7 +1863,7 @@ static int ndpi_search_dtls_internal(struct ndpi_detection_module_struct *ndpi_s
     u_int32_t block_len;
     const u_int8_t *block = (const u_int8_t *)&p[processed];
 
-    if(!is_dtls(block, p_len, &block_len)) {
+    if(!is_dtls(block, p_len - processed, &block_len)) {
       no_dtls = 1;
       break;
     }
@@ -2031,20 +2123,13 @@ static void tlsCheckUncommonALPN(struct ndpi_detection_module_struct *ndpi_struc
 
     if(!is_a_common_alpn(ndpi_struct, alpn_start, alpn_len)) {
       if(is_flowrisk_info_enabled(ndpi_struct, NDPI_TLS_UNCOMMON_ALPN)) {
-        char str[64];
-        size_t str_len;
+        char str[96];
 
 #ifdef DEBUG_TLS
         printf("TLS uncommon ALPN found: %.*s\n", (int)alpn_len, alpn_start);
 #endif
 
-        str[0] = '\0';
-        str_len = ndpi_min(alpn_len, sizeof(str));
-        if(str_len > 0) {
-          strncpy(str, alpn_start, str_len);
-          str[str_len - 1] = '\0';
-        }
-
+        snprintf(str, sizeof(str), "Uncommon ALPN: %.*s", (int)alpn_len, alpn_start);
         ndpi_set_risk(ndpi_struct, &flow->core, NDPI_TLS_UNCOMMON_ALPN, str);
       } else {
         ndpi_set_risk(ndpi_struct, &flow->core, NDPI_TLS_UNCOMMON_ALPN, NULL);
@@ -2119,7 +2204,11 @@ static void checkExtensions(struct ndpi_detection_module_struct *ndpi_struct,
       /* Ciphers */
       102, 129, 52243, 52244, 57363, 65279, 65413,
       /* ALPS */
-      17513, 17613
+      17513, 17613,
+      /* draft-ietf-tls-trust-anchor-ids */
+      51764,
+      /* server_padding from BoringSSL */
+      4832,
   };
   size_t const allowed_non_iana_extensions_size = sizeof(allowed_non_iana_extensions) /
     sizeof(allowed_non_iana_extensions[0]);
@@ -2415,7 +2504,7 @@ static void ndpi_compute_ja4(struct ndpi_detection_module_struct *ndpi_struct,
 
       if(!ndpi_skip_tls_ephemeral_extension(ndpi_struct, ja->client.tls_extension[i], true)) {
 	rc = ndpi_snprintf((char *)&tmp_ndpi_str[tmp_ndpi_str_len], sizeof(tmp_ndpi_str)-tmp_ndpi_str_len, "%s%04x",
-			   (i-num_ephemeral_extn-1 > 0) ? "," : "", ja->client.tls_extension[i]);
+			   (i > (num_ephemeral_extn + 1)) ? "," : "", ja->client.tls_extension[i]);
 	if((rc > 0) && (tmp_ndpi_str_len + rc < sizeof(tmp_ndpi_str))) tmp_ndpi_str_len += rc; else break;
       } else
 	num_ephemeral_extn++;
@@ -2488,7 +2577,7 @@ static void ndpi_compute_ja4(struct ndpi_detection_module_struct *ndpi_struct,
   ja_ndpi_str[36] = 0;
 
   /*
-    JA5 is identical to JA4 with the following differences
+    nDPI TLS Fingerprint is identical to JA4 with the following differences
     - it skips the TLS extensions for which ndpi_skip_tls_ephemeral_extension()
       returns true when building the extensions list used to compute
       the extensions hash (same filtering used above for
@@ -2496,23 +2585,23 @@ static void ndpi_compute_ja4(struct ndpi_detection_module_struct *ndpi_struct,
     - it adds a new trailer block with the hash of TLS supported groups
   */
   {
-    char * const ja5_str = &flow->metadata.protos.tls_quic.ja5_client[0];
+    char * const tlsfp_str = &flow->metadata.protos.tls_quic.tlsfp_client[0];
     char cnt_str[3];
 
-    memcpy(ja5_str, ja_str, ja_offset);
+    memcpy(tlsfp_str, ja_str, ja_offset);
     ndpi_snprintf(cnt_str, sizeof(cnt_str), "%02u",
 		  ndpi_min(99, ja->client.num_tls_extensions-num_ephemeral_extn));
-    memcpy(&ja5_str[6], cnt_str, 2);
+    memcpy(&tlsfp_str[6], cnt_str, 2);
 
-    rc = ndpi_snprintf(&ja5_str[ja_offset], ja_max_len - ja_offset,
+    rc = ndpi_snprintf(&tlsfp_str[ja_offset], ja_max_len - ja_offset,
 			"%02x%02x%02x%02x%02x%02x",
 			sha_hash[0], sha_hash[1], sha_hash[2],
 			sha_hash[3], sha_hash[4], sha_hash[5]);
-    ja5_str[36] = 0;
+    tlsfp_str[36] = 0;
 
     /* Now add supported groups */
     if(ja->client.num_supported_groups > 0) {
-      ja_max_len = sizeof(flow->metadata.protos.tls_quic.ja5_client);
+      ja_max_len = sizeof(flow->metadata.protos.tls_quic.tlsfp_client);
 
       qsort(&ja->client.supported_group, ja->client.num_supported_groups, sizeof(u_int16_t), u_int16_t_cmpfunc);
 
@@ -2530,11 +2619,11 @@ static void ndpi_compute_ja4(struct ndpi_detection_module_struct *ndpi_struct,
       memset(sha_hash, '\0', 6);
 
     ja_offset = 36;
-    rc = ndpi_snprintf(&ja5_str[ja_offset], ja_max_len - ja_offset,
+    rc = ndpi_snprintf(&tlsfp_str[ja_offset], ja_max_len - ja_offset,
 		       "_%02x%02x%02x%02x%02x%02x",
 		       sha_hash[0], sha_hash[1], sha_hash[2],
 		       sha_hash[3], sha_hash[4], sha_hash[5]);
-    ja5_str[36+13] = 0;
+    tlsfp_str[36+13] = 0;
   }
 
 #ifdef DEBUG_JA
@@ -2821,6 +2910,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 	  printf("Server TLS [ALPN: %s][len: %u]\n", alpn_str, alpn_str_len);
 #endif
 	  char invalid_character = 0;
+
 	  if(ndpi_normalize_printable_string(alpn_str, alpn_str_len, &invalid_character) == 0) {
 	    char str[1024];
 	    snprintf(str, sizeof(str), "Invalid character 0x%02X in ALPN: %.*s",
@@ -2889,10 +2979,9 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 		   (packet->payload[extn_offset+1] & 0xFF));
 #endif
 
-	    while(extn_offset + 4 < extn_end) {
+	    if(extension_len >= 5) { /* ServerHello KeyShareEntry; not HRR selected_group */
 	      u_int16_t group_id     = ntohs(*((u_int16_t*)&(packet->payload[extn_offset])));
 	      u_int16_t key_extn_len = ntohs(*((u_int16_t*)&(packet->payload[extn_offset + 2])));
-
 #ifdef DEBUG_TLS
 	      printf("\t[%02X %02X][extn_offset: %u][group_id: %u][key_extn_len: %u]\n",
 		     (packet->payload[extn_offset] & 0xFF),
@@ -2900,13 +2989,11 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 		     extn_offset,
 		     group_id, key_extn_len);
 #endif
-
-	      if(group_id != 0x2A2A /* Skip GREASE */) {
+	      if(!ndpi_is_grease_value(group_id) /* Skip GREASE */ && key_extn_len > 0 &&
+		 (u_int32_t)extn_offset + 4 + key_extn_len == extn_end) {
 		if(ja.server.num_key_share_groups < MAX_NUM_JA)
 		  ja.server.key_share_group[ja.server.num_key_share_groups++] = group_id;
 	      }
-
-	      extn_offset += key_extn_len + 4;
 	    }
 	  }
 
@@ -2923,8 +3010,25 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
       if(flow->metadata.protos.tls_quic.ssl_version == 0)
         flow->metadata.protos.tls_quic.ssl_version = tls_version;
 
+      if(ja.server.num_key_share_groups > 0)
+        flow->metadata.protos.tls_quic.key_exchange_group = ja.server.key_share_group[0];
+
+      if(!is_dtls && flow->metadata.protos.tls_quic.client_hello_processed &&
+         flow->metadata.protos.tls_quic.ssl_version == 0x0304 &&
+         ja.server.num_key_share_groups > 0 &&
+         ndpi_tls_group_kex_level(ja.server.key_share_group[0]) == NDPI_KEX_LEVEL_CLASSICAL) {
+        char risk_info[64];
+        char unknown_group[8];
+        snprintf(risk_info, sizeof(risk_info),
+                 "TLS 1.3 negotiated non-PQ group: %s",
+                 ndpi_tls_key_share_group2str(ja.server.key_share_group[0], unknown_group));
+        ndpi_set_risk(ndpi_struct, &flow->core, NDPI_NON_PQC_FLOW, risk_info);
+      }
+
+      /* Computed once: on the real ServerHello, not on the HelloRetryRequest */
       if(ndpi_struct->cfg.ndpi_server_fingerprint_enabled
-	 && (flow->metadata.ndpi.server_fingerprint == NULL))
+	 && (flow->metadata.ndpi.server_fingerprint == NULL)
+	 && !flow->metadata.protos.tls_quic.hello_retry_request)
 	ndpi_compute_tls_server_fingerprint(flow, is_dtls, quic_version, s);
 
       if(ndpi_struct->cfg.tls_ja3s_fingerprint_enabled) {
@@ -2972,7 +3076,8 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
         printf("[JA3] Server: %s \n", flow->metadata.protos.tls_quic.ja3_server);
 #endif
 
-	if(ndpi_struct->cfg.tls_ja_data_enabled) {
+	if(ndpi_struct->cfg.tls_ja_data_enabled
+	   && !flow->metadata.protos.tls_quic.hello_retry_request /* Copied once: from the real ServerHello */) {
 	  if(flow->metadata.protos.tls_quic.ja_server == NULL) {
 	    flow->metadata.protos.tls_quic.ja_server = ndpi_malloc(sizeof(ndpi_tls_server_info));
 
@@ -3198,7 +3303,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 		    if(extension_id == 0x0 /* SNI */)
 		      ; /* Nothing to do as already handled by (***) */
 		    else
-		      flow->metadata.l4.tcp.tls.tls_blocks[flow->metadata.l4.tcp.tls.num_tls_blocks-1].len -= extension_len + 4 /* id + len */;
+		      flow->metadata.l4.tcp.tls.tls_blocks[flow->metadata.l4.tcp.tls.num_tls_blocks-1].core.len -= extension_len + 4 /* id + len */;
 		  }
 
 		  ja.client.tls_extension[ja.client.num_tls_extensions++] = extension_id;
@@ -3238,9 +3343,9 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 			measurement regardless of the SNI being used
 		      */
 		      if(ndpi_struct->cfg.tls_ndpifp_ignore_sni_extension)
-			flow->metadata.l4.tcp.tls.tls_blocks[flow->metadata.l4.tcp.tls.num_tls_blocks-1].len -= extension_len + 4 /* id + len */;
+			flow->metadata.l4.tcp.tls.tls_blocks[flow->metadata.l4.tcp.tls.num_tls_blocks-1].core.len -= extension_len + 4 /* id + len */;
 		      else
-			flow->metadata.l4.tcp.tls.tls_blocks[flow->metadata.l4.tcp.tls.num_tls_blocks-1].len -= sni_len; /* (***) */
+			flow->metadata.l4.tcp.tls.tls_blocks[flow->metadata.l4.tcp.tls.num_tls_blocks-1].core.len -= sni_len; /* (***) */
 		    }
 
 		    if(ndpi_is_valid_hostname((char *)&packet->payload[offset+extension_offset+5], len) == 0) {
@@ -3759,7 +3864,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
                            extn_offset,
                            group_id, key_extn_len);
   #endif
-		    if(group_id != 0x2A2A /* Skip GREASE */) {
+		    if(!ndpi_is_grease_value(group_id)) {
 		      if(ja.client.num_key_share_groups < MAX_NUM_JA)
 			ja.client.key_share_group[ja.client.num_key_share_groups++] = group_id;
 		    }
@@ -3826,7 +3931,10 @@ compute_ja4c:
 		while(item != NULL) {
 		  if(item[0] == 'h') {
 		    /* Example 'h2' */
-		    ndpi_set_risk(ndpi_struct, &flow->core, NDPI_TLS_ALPN_SNI_MISMATCH, item);
+		    char str[64];
+
+		    snprintf(str, sizeof(str), "HTTP ALPN '%s' advertised without SNI", item);
+		    ndpi_set_risk(ndpi_struct, &flow->core, NDPI_TLS_ALPN_SNI_MISMATCH, str);
 		    break;
 		  } else
 		    item = strtok_r(NULL, ",", &tmp);

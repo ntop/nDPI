@@ -19,6 +19,7 @@
  */
 
 #include <stdlib.h>
+#include <stdarg.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <sys/types.h>
@@ -73,12 +74,44 @@ u_int64_t ndpi_ntohll(u_int64_t v) {
 static int ndpi_is_number(const char *str, u_int32_t str_len) {
   unsigned int i;
 
+  if(str == NULL || str_len == 0) return(0); /* NULL/empty is not a number */
+
   for(i = 0; i < str_len; i++)
     if(!ndpi_isdigit(str[i])) return(0);
 
   return(1);
 }
+
+/* Convert exactly str_len digits to an integer. Unlike atoi(), this never
+   reads past str_len, so it is safe on a counted, non-NUL-terminated key.
+   Caller must have checked the chars are digits (ndpi_is_number). */
+static u_int32_t ndpi_atoi_n(const char *str, u_int32_t str_len) {
+  u_int32_t i, v = 0;
+
+  for(i = 0; i < str_len; i++)
+    v = (v * 10) + (u_int32_t)(str[i] - '0');
+
+  return(v);
+}
 #endif
+
+/* ********************************** */
+
+/*
+  Unlike ndpi_snprintf(), which clamps the return value to size-1, this
+  returns the length the output would have had (>= size on truncation),
+  so that callers checking rc >= size can actually detect truncation.
+*/
+static int ndpi_serializer_snprintf(char *str, size_t size, const char *format, ...) {
+  va_list va_args;
+  int rc;
+
+  va_start(va_args, format);
+  rc = ndpi_vsnprintf(str, size, format, va_args);
+  va_end(va_args);
+
+  return(rc);
+}
 
 /* ********************************** */
 
@@ -231,6 +264,10 @@ void ndpi_reset_serializer(ndpi_serializer *_serializer) {
   ndpi_private_serializer *serializer = (ndpi_private_serializer*)_serializer;
 
   serializer->status.flags = 0;
+  serializer->has_snapshot = 0; /* A snapshot taken before the reset is no longer valid */
+
+  if(serializer->skip_header)
+    serializer->status.flags |= NDPI_SERIALIZER_STATUS_HDR_DONE;
 
   if(serializer->fmt == ndpi_serialization_format_json) {
     u_int32_t buff_diff;
@@ -250,6 +287,15 @@ void ndpi_reset_serializer(ndpi_serializer *_serializer) {
     serializer->status.header.size_used = 0;
     serializer->status.buffer.size_used = 0;
   } else { /* ndpi_serialization_format_tlv */
+    /* Restore the header, as it may have been overwritten after
+       ndpi_serializer_set_buffer_len(). Check first, so that a deserializer
+       (which shares this code) never writes to its caller-provided buffer */
+    if(serializer->buffer.data[0] != 1 /* version */ ||
+       serializer->buffer.data[1] != (u_int8_t) serializer->fmt) {
+      serializer->buffer.data[0] = 1;
+      serializer->buffer.data[1] = (u_int8_t) serializer->fmt;
+    }
+
     serializer->status.buffer.size_used = 2 * sizeof(u_int8_t);
   }
 }
@@ -259,6 +305,7 @@ void ndpi_reset_serializer(ndpi_serializer *_serializer) {
 void ndpi_serializer_skip_header(ndpi_serializer *_serializer) {
   ndpi_private_serializer *serializer = (ndpi_private_serializer*)_serializer;
 
+  serializer->skip_header = 1; /* Preserved across ndpi_reset_serializer() */
   serializer->status.flags |= NDPI_SERIALIZER_STATUS_HDR_DONE;
 }
 
@@ -292,6 +339,10 @@ int ndpi_init_serializer_ll(ndpi_serializer *_serializer,
 
   serializer->fmt = fmt;
 
+  /* JSON starts with " {}": make room for it and the terminating NUL written by ndpi_snprintf() */
+  if(serializer->fmt == ndpi_serialization_format_json && buffer_size < 4)
+    buffer_size = 4;
+
   if (buffer_size < 3 ||
       ndpi_init_serializer_buffer(&serializer->buffer, buffer_size) != 0)
     return(-1);
@@ -306,8 +357,7 @@ int ndpi_init_serializer_ll(ndpi_serializer *_serializer,
     }
 
   } else /* ndpi_serialization_format_tlv */ {
-    serializer->buffer.data[0]   = 1; /* version */
-    serializer->buffer.data[1]   = (u_int8_t) fmt;
+    /* The header (version and format) is written by ndpi_reset_serializer() */
   }
 
   serializer->csv_separator[0] = ',';
@@ -339,6 +389,10 @@ static inline int ndpi_extend_serializer_buffer(ndpi_private_serializer_buffer *
       min_len = NDPI_SERIALIZER_DEFAULT_BUFFER_INCR;
     }
   }
+
+  /* Don't let the size (rounded up to a multiple of 4 below) wrap */
+  if((u_int64_t)buffer->size + min_len + 4 > 0xFFFFFFFF)
+    return(-1);
 
   new_size = buffer->size + min_len;
   new_size = ((new_size / 4) + 1) * 4; /* required by zmq encryption */
@@ -429,7 +483,7 @@ char* ndpi_serializer_get_buffer(ndpi_serializer *_serializer, u_int32_t *buffer
   *buffer_len = serializer->status.buffer.size_used;
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    while((buf[0] == '\0') || (buf[0] == ' '))
+    while(*buffer_len > 0 && (buf[0] == '\0' || buf[0] == ' '))
       buf++, *buffer_len = *buffer_len - 1;
   }
 
@@ -655,7 +709,7 @@ static inline void ndpi_deserialize_single_int64(ndpi_private_deserializer *dese
 /* TODO: fix portability across platforms */
 static inline void ndpi_deserialize_single_float(ndpi_private_deserializer *deserializer,
 						 u_int32_t offset, float *s) {
-  *s = *(float*)&deserializer->buffer.data[offset];
+  memcpy(s, &deserializer->buffer.data[offset], sizeof(*s)); /* may be unaligned */
 }
 
 /* ********************************** */
@@ -663,14 +717,33 @@ static inline void ndpi_deserialize_single_float(ndpi_private_deserializer *dese
 /* TODO: fix portability across platforms */
 static inline void ndpi_deserialize_single_double(ndpi_private_deserializer *deserializer,
                          u_int32_t offset, double *s) {
-  *s = *(double*)&deserializer->buffer.data[offset];
+  memcpy(s, &deserializer->buffer.data[offset], sizeof(*s)); /* may be unaligned */
 }
 
 /* ********************************** */
 
 static inline void ndpi_deserialize_single_string(ndpi_private_deserializer *deserializer,
 						  u_int32_t offset, ndpi_string *v) {
-  v->str_len = ntohs(*((u_int16_t *) &deserializer->buffer.data[offset]));
+  u_int32_t avail;
+  u_int16_t len;
+
+  /* Never trust the caller/subtype: bound the string to what the buffer holds,
+     so str (when non-NULL) always has str_len readable bytes. */
+  v->str = NULL;
+  v->str_len = 0;
+
+  if(offset > deserializer->buffer.size)
+    return;
+  avail = deserializer->buffer.size - offset;
+  if(avail < sizeof(u_int16_t))
+    return;
+
+  memcpy(&len, &deserializer->buffer.data[offset], sizeof(len)); /* may be unaligned */
+  len = ntohs(len);
+  if(len > avail - sizeof(u_int16_t))
+    return;
+
+  v->str_len = len;
   v->str = (char *) &deserializer->buffer.data[offset + sizeof(u_int16_t)];
 }
 
@@ -685,8 +758,11 @@ int ndpi_serialize_raw_record(ndpi_serializer *_serializer,
 			      u_char *record, u_int32_t record_len) {
   ndpi_private_serializer *serializer = (ndpi_private_serializer*)_serializer;
   u_int32_t buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-  u_int16_t needed = record_len;
+  u_int32_t needed = record_len;
   u_int8_t add_comma = 0;
+
+  if(record_len > 0xFFFFFFFF - 4) /* needed below must not wrap */
+    return(-1);
 
   if(serializer->fmt == ndpi_serialization_format_json) {
     needed += 1;
@@ -713,7 +789,7 @@ int ndpi_serialize_raw_record(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    if (!serializer->multiline_json_array) {
+    if (!serializer->multiline_json_array && serializer->status.buffer.size_used > 0) {
       if (add_comma)
         serializer->buffer.data[serializer->status.buffer.size_used-1] = ',';
       else
@@ -801,15 +877,41 @@ static inline void ndpi_serialize_csv_pre(ndpi_private_serializer *serializer) {
 
 /* ********************************** */
 
-static inline void ndpi_serialize_json_pre(ndpi_serializer *_serializer) {
-  ndpi_private_serializer *serializer = (ndpi_private_serializer*)_serializer;
+/*
+  ndpi_serialize_json_pre() rewrites the closing tokens ("}", "]") of the
+  buffer before the new element is known to fit. Save what it may touch, so
+  that a failure can restore a well-formed buffer (ndpi_serialize_json_fail).
+  The caller must have already reserved room for what json_pre() writes.
+*/
+typedef struct {
+  ndpi_private_serializer_status status;
+  u_int8_t tail[4]; /* json_pre() removes at most 3 closing tokens */
+  u_int32_t tail_len;
+} ndpi_serializer_json_undo;
+
+static inline int ndpi_serialize_json_fail(ndpi_private_serializer *serializer,
+                                           const ndpi_serializer_json_undo *undo) {
+  serializer->status = undo->status;
+  memcpy(&serializer->buffer.data[serializer->status.buffer.size_used - undo->tail_len],
+         undo->tail, undo->tail_len);
+  return(-1);
+}
+
+static inline void ndpi_serialize_json_pre(ndpi_private_serializer *serializer,
+                                           ndpi_serializer_json_undo *undo) {
+  undo->status = serializer->status;
+  undo->tail_len = (serializer->status.buffer.size_used < sizeof(undo->tail)) ?
+    serializer->status.buffer.size_used : sizeof(undo->tail);
+  memcpy(undo->tail, &serializer->buffer.data[serializer->status.buffer.size_used - undo->tail_len],
+         undo->tail_len);
 
   if(serializer->status.flags & NDPI_SERIALIZER_STATUS_EOR) {
     serializer->status.flags &= ~NDPI_SERIALIZER_STATUS_EOR;
     if(serializer->multiline_json_array) {
       serializer->buffer.data[serializer->status.buffer.size_used++] = '\n';
     } else {
-      serializer->status.buffer.size_used--; /* Remove ']' */
+      if(serializer->status.buffer.size_used > 0)
+        serializer->status.buffer.size_used--; /* Remove ']' */
       serializer->buffer.data[serializer->status.buffer.size_used++] = ',';
     }
     if (!serializer->inner_json)
@@ -817,15 +919,15 @@ static inline void ndpi_serialize_json_pre(ndpi_serializer *_serializer) {
 
   } else {
     if(!serializer->multiline_json_array) {
-      if(serializer->status.flags & NDPI_SERIALIZER_STATUS_ARRAY)
+      if((serializer->status.flags & NDPI_SERIALIZER_STATUS_ARRAY) && serializer->status.buffer.size_used > 0)
         serializer->status.buffer.size_used--; /* Remove ']' */
     }
 
-    if (!serializer->inner_json)
+    if (!serializer->inner_json && serializer->status.buffer.size_used > 0)
       serializer->status.buffer.size_used--; /* Remove '}' */
 
     if(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST) {
-      if(!serializer->multiline_json_array)
+      if(!serializer->multiline_json_array && serializer->status.buffer.size_used > 0)
         serializer->status.buffer.size_used--; /* Remove ']' */
       if(serializer->status.flags & NDPI_SERIALIZER_STATUS_SOL)
         serializer->status.flags &= ~NDPI_SERIALIZER_STATUS_SOL;
@@ -875,6 +977,38 @@ static inline int ndpi_serialize_json_post(ndpi_serializer *_serializer) {
 
 /* ********************************** */
 
+/* Append a quoted, escaped JSON string. On failure size_used is unchanged. */
+static inline int ndpi_serialize_json_string(ndpi_private_serializer *serializer,
+                                             const char *str, u_int16_t slen) {
+  u_int32_t buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
+  int rc = ndpi_json_string_escape(str, slen,
+                                   (char *) &serializer->buffer.data[serializer->status.buffer.size_used],
+                                   buff_diff);
+
+  if(rc < 0)
+    return(-1);
+
+  serializer->status.buffer.size_used += rc;
+  return(0);
+}
+
+/* ********************************** */
+
+/* Append an escaped JSON key followed by ':' */
+static inline int ndpi_serialize_json_key(ndpi_private_serializer *serializer,
+                                          const char *key, u_int16_t klen) {
+  if(ndpi_serialize_json_string(serializer, key, klen) != 0)
+    return(-1);
+
+  if(serializer->status.buffer.size_used >= serializer->buffer.size)
+    return(-1);
+
+  serializer->buffer.data[serializer->status.buffer.size_used++] = ':';
+  return(0);
+}
+
+/* ********************************** */
+
 static inline ndpi_serialization_type ndpi_serialize_key_uint32(ndpi_private_serializer *serializer, u_int32_t key) {
   ndpi_serialization_type kt;
 
@@ -914,33 +1048,35 @@ int ndpi_serialize_uint32_uint32(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      rc = ndpi_snprintf((char *)
+      rc = ndpi_serializer_snprintf((char *)
         &serializer->buffer.data[serializer->status.buffer.size_used],
         buff_diff, "\"%u\":", key);
       if(rc < 0 || (u_int)rc >= buff_diff)
-        return(-1);
+        return(ndpi_serialize_json_fail(serializer, &undo));
       serializer->status.buffer.size_used += rc;
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
 
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used],
       buff_diff, "%u", value);
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
     if (ndpi_serializer_header_uint32(serializer, key) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
       "%u", value);
     if(rc < 0 || (u_int)rc >= buff_diff)
@@ -994,33 +1130,35 @@ int ndpi_serialize_uint32_uint64(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      rc = ndpi_snprintf((char *)
+      rc = ndpi_serializer_snprintf((char *)
         &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
         "\"%u\":", key);
       if(rc < 0 || (u_int)rc >= buff_diff)
-        return(-1);
+        return(ndpi_serialize_json_fail(serializer, &undo));
       serializer->status.buffer.size_used += rc;
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
 
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
       NDPI_U64_FORMAT, (unsigned long long)value);
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
     if (ndpi_serializer_header_uint32(serializer, key) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
       NDPI_U64_FORMAT, (unsigned long long)value);
     if(rc < 0 || (u_int)rc >= buff_diff)
@@ -1070,33 +1208,35 @@ int ndpi_serialize_uint32_int32(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      rc = ndpi_snprintf((char *)
+      rc = ndpi_serializer_snprintf((char *)
         &serializer->buffer.data[serializer->status.buffer.size_used],
         buff_diff, "\"%u\":", key);
       if(rc < 0 || (u_int)rc >= buff_diff)
-        return(-1);
+        return(ndpi_serialize_json_fail(serializer, &undo));
       serializer->status.buffer.size_used += rc;
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
 
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used],
       buff_diff, "%d", value);
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
     if (ndpi_serializer_header_uint32(serializer, key) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
       "%d", value);
     if(rc < 0 || (u_int)rc >= buff_diff)
@@ -1150,33 +1290,35 @@ int ndpi_serialize_uint32_int64(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      rc = ndpi_snprintf((char *)
+      rc = ndpi_serializer_snprintf((char *)
         &serializer->buffer.data[serializer->status.buffer.size_used],
         buff_diff, "\"%u\":", key);
       if(rc < 0 || (u_int)rc >= buff_diff)
-        return(-1);
+        return(ndpi_serialize_json_fail(serializer, &undo));
       serializer->status.buffer.size_used += rc;
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
 
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used],
       buff_diff, NDPI_I64_FORMAT, (long long int)value);
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
     if (ndpi_serializer_header_uint32(serializer, key) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
       NDPI_I64_FORMAT, (long long int)value);
     if(rc < 0 || (u_int)rc >= buff_diff)
@@ -1184,7 +1326,7 @@ int ndpi_serialize_uint32_int64(ndpi_serializer *_serializer,
     serializer->status.buffer.size_used += rc;
   }
   else {
-    if((value & 0xFFFFFFFF) == value) {
+    if(value >= INT32_MIN && value <= INT32_MAX) {
       return(ndpi_serialize_uint32_int32(_serializer, key, value));
     } else {
       ndpi_serialization_type kt;
@@ -1229,29 +1371,31 @@ int ndpi_serialize_uint32_float(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      rc = ndpi_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, "\"%u\":", key);
+      rc = ndpi_serializer_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, "\"%u\":", key);
       if(rc < 0 || (u_int)rc >= buff_diff)
-        return(-1);
+        return(ndpi_serialize_json_fail(serializer, &undo));
       serializer->status.buffer.size_used += rc;
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
 
-    rc = ndpi_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
+    rc = ndpi_serializer_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
     if (ndpi_serializer_header_uint32(serializer, key) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
+    rc = ndpi_serializer_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
     if(rc < 0 || (u_int)rc >= buff_diff)
       return(-1);
     serializer->status.buffer.size_used += rc;
@@ -1298,29 +1442,31 @@ int ndpi_serialize_uint32_double(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      rc = ndpi_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, "\"%u\":", key);
+      rc = ndpi_serializer_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, "\"%u\":", key);
       if(rc < 0 || (u_int)rc >= buff_diff)
-        return(-1);
+        return(ndpi_serialize_json_fail(serializer, &undo));
       serializer->status.buffer.size_used += rc;
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
 
-    rc = ndpi_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
+    rc = ndpi_serializer_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
     if (ndpi_serializer_header_uint32(serializer, key) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
+    rc = ndpi_serializer_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
     if(rc < 0 || (u_int)rc >= buff_diff)
       return(-1);
     serializer->status.buffer.size_used += rc;
@@ -1361,7 +1507,7 @@ int ndpi_serialize_uint32_binary(ndpi_serializer *_serializer,
   int rc;
 
   if(serializer->fmt == ndpi_serialization_format_json)
-    needed += 24 + slen*2 /* account escape (x2) */;
+    needed += 24 + slen*6 /* worst-case \u00XX escape */;
 
   if(buff_diff < needed) {
     if(ndpi_extend_serializer_buffer(&serializer->buffer, needed - buff_diff) < 0)
@@ -1370,27 +1516,28 @@ int ndpi_serialize_uint32_binary(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      rc = ndpi_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used],
+      rc = ndpi_serializer_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used],
         buff_diff, "\"%u\":", key);
       if(rc < 0 || (u_int)rc >= buff_diff)
-        return(-1);
+        return(ndpi_serialize_json_fail(serializer, &undo));
       serializer->status.buffer.size_used += rc;
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
-    serializer->status.buffer.size_used += ndpi_json_string_escape(value, slen,
-						     (char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff);
-    buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
+    if(ndpi_serialize_json_string(serializer, value, slen) != 0)
+      return(ndpi_serialize_json_fail(serializer, &undo));
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
     if (ndpi_serializer_header_uint32(serializer, key) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
 		       &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
 		       "%.*s", slen, value);
     if(rc < 0 || (u_int)rc >= buff_diff)
@@ -1442,33 +1589,35 @@ int ndpi_serialize_uint32_boolean(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      rc = ndpi_snprintf((char *)
+      rc = ndpi_serializer_snprintf((char *)
         &serializer->buffer.data[serializer->status.buffer.size_used],
         buff_diff, "\"%u\":", key);
       if(rc < 0 || (u_int)rc >= buff_diff)
-        return(-1);
+        return(ndpi_serialize_json_fail(serializer, &undo));
       serializer->status.buffer.size_used += rc;
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
 
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used],
       buff_diff, "%s", value ? "true" : "false");
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
     if (ndpi_serializer_header_uint32(serializer, key) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
       "%s", value ? "true" : "false");
     if(rc < 0 || (u_int)rc >= buff_diff)
@@ -1492,7 +1641,7 @@ int ndpi_serialize_binary_int32(ndpi_serializer *_serializer,
 
 #ifdef OPTIMIZE_NUMERIC_KEYS
   if(ndpi_is_number(key, klen))
-    return(ndpi_serialize_uint32_int32(_serializer, atoi(key), value));
+    return(ndpi_serialize_uint32_int32(_serializer, ndpi_atoi_n(key, klen), value));
 #endif
 
   needed =
@@ -1502,7 +1651,7 @@ int ndpi_serialize_binary_int32(ndpi_serializer *_serializer,
     sizeof(u_int32_t);
 
   if(serializer->fmt == ndpi_serialization_format_json)
-    needed += 16 + klen;
+    needed += 16 + klen * 6 /* worst-case \u00XX key escape */;
 
   if(buff_diff < needed) {
     if(ndpi_extend_serializer_buffer(&serializer->buffer, needed - buff_diff) < 0)
@@ -1511,30 +1660,30 @@ int ndpi_serialize_binary_int32(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      serializer->status.buffer.size_used += ndpi_json_string_escape(key, klen,
-        (char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff);
-      serializer->buffer.data[serializer->status.buffer.size_used] = ':';
-      serializer->status.buffer.size_used++;
+      if(ndpi_serialize_json_key(serializer, key, klen) != 0)
+        return(ndpi_serialize_json_fail(serializer, &undo));
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
 
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, "%d", value);
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
     if (ndpi_serializer_header_string(serializer, key, klen) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
       "%d", value);
     if(rc < 0 || (u_int)rc >= buff_diff)
@@ -1587,7 +1736,7 @@ int ndpi_serialize_string_int32(ndpi_serializer *_serializer,
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
-    rc = ndpi_snprintf((char*)&serializer->buffer.data[serializer->status.buffer.size_used],
+    rc = ndpi_serializer_snprintf((char*)&serializer->buffer.data[serializer->status.buffer.size_used],
 		       buff_diff, "%u", value);
 
     if(rc < 0 || (u_int)rc >= buff_diff)
@@ -1613,7 +1762,7 @@ int ndpi_serialize_binary_int64(ndpi_serializer *_serializer,
 
 #ifdef OPTIMIZE_NUMERIC_KEYS
   if(ndpi_is_number(key, klen))
-    return(ndpi_serialize_uint32_int64(_serializer, atoi(key), value));
+    return(ndpi_serialize_uint32_int64(_serializer, ndpi_atoi_n(key, klen), value));
 #endif
 
   needed =
@@ -1623,7 +1772,7 @@ int ndpi_serialize_binary_int64(ndpi_serializer *_serializer,
     sizeof(u_int64_t);
 
   if(serializer->fmt == ndpi_serialization_format_json)
-    needed += 16 + klen;
+    needed += 16 + klen * 6 /* worst-case \u00XX key escape */;
 
   if(buff_diff < needed) {
     if(ndpi_extend_serializer_buffer(&serializer->buffer, needed - buff_diff) < 0)
@@ -1632,39 +1781,38 @@ int ndpi_serialize_binary_int64(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      serializer->status.buffer.size_used += ndpi_json_string_escape(key, klen,
-        (char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff);
-      buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-      serializer->buffer.data[serializer->status.buffer.size_used] = ':';
-      serializer->status.buffer.size_used++;
+      if(ndpi_serialize_json_key(serializer, key, klen) != 0)
+        return(ndpi_serialize_json_fail(serializer, &undo));
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
 
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
       NDPI_I64_FORMAT, (long long int)value);
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
     if (ndpi_serializer_header_string(serializer, key, klen) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
+    rc = ndpi_serializer_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
       NDPI_I64_FORMAT, (long long int)value);
     if(rc < 0 || (u_int)rc >= buff_diff)
       return(-1);
     serializer->status.buffer.size_used += rc;
   } else {
-    if ((value & 0xFFFFFFFF) == value) {
-      return(ndpi_serialize_string_int32(_serializer, key, value));
+    if(value >= INT32_MIN && value <= INT32_MAX) {
+      return(ndpi_serialize_binary_int32(_serializer, key, klen, (int32_t)value));
     } else {
       serializer->buffer.data[serializer->status.buffer.size_used++] = (ndpi_serialization_string << 4) | ndpi_serialization_int64;
       ndpi_serialize_single_string(serializer, key, klen);
@@ -1724,7 +1872,7 @@ int ndpi_serialize_binary_uint32(ndpi_serializer *_serializer,
 
 #ifdef OPTIMIZE_NUMERIC_KEYS
   if(ndpi_is_number(key, klen))
-    return(ndpi_serialize_uint32_uint32(_serializer, atoi(key), value));
+    return(ndpi_serialize_uint32_uint32(_serializer, ndpi_atoi_n(key, klen), value));
 #endif
 
   needed =
@@ -1735,6 +1883,9 @@ int ndpi_serialize_binary_uint32(ndpi_serializer *_serializer,
     20 /* value (as string, in case of CSV) */ +
     16 /* extra overhead for JSON */;
 
+  if(serializer->fmt == ndpi_serialization_format_json)
+    needed += klen * 6 /* worst-case \u00XX key escape */;
+
   if(buff_diff < needed) {
     if(ndpi_extend_serializer_buffer(&serializer->buffer, needed - buff_diff) < 0)
       return(-1);
@@ -1742,33 +1893,32 @@ int ndpi_serialize_binary_uint32(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      serializer->status.buffer.size_used += ndpi_json_string_escape(key, klen,
-      (char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff);
-      buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-      serializer->buffer.data[serializer->status.buffer.size_used] = ':';
-      serializer->status.buffer.size_used++;
+      if(ndpi_serialize_json_key(serializer, key, klen) != 0)
+        return(ndpi_serialize_json_fail(serializer, &undo));
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
 
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
 		       &serializer->buffer.data[serializer->status.buffer.size_used],
 		       buff_diff, "%u", value);
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
 #ifndef OPTIMIZE_CSV_SERIALIZATION
     if (ndpi_serializer_header_string(serializer, key, klen) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
 		       &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
 		       "%u", value);
     if(rc < 0 || (u_int)rc >= buff_diff)
@@ -1836,7 +1986,7 @@ int ndpi_serialize_binary_uint64(ndpi_serializer *_serializer,
 
 #ifdef OPTIMIZE_NUMERIC_KEYS
   if(ndpi_is_number(key, klen))
-    return(ndpi_serialize_uint32_uint64(_serializer, atoi(key), value));
+    return(ndpi_serialize_uint32_uint64(_serializer, ndpi_atoi_n(key, klen), value));
 #endif
 
   needed =
@@ -1846,7 +1996,7 @@ int ndpi_serialize_binary_uint64(ndpi_serializer *_serializer,
     sizeof(u_int64_t);
 
   if(serializer->fmt == ndpi_serialization_format_json)
-    needed += 16 + klen;
+    needed += 16 + klen * 6 /* worst-case \u00XX key escape */;
 
   if(buff_diff < needed) {
     if(ndpi_extend_serializer_buffer(&serializer->buffer, needed - buff_diff) < 0)
@@ -1855,32 +2005,31 @@ int ndpi_serialize_binary_uint64(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      serializer->status.buffer.size_used += ndpi_json_string_escape(key, klen,
-        (char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff);
-      buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-      serializer->buffer.data[serializer->status.buffer.size_used] = ':';
-      serializer->status.buffer.size_used++;
+      if(ndpi_serialize_json_key(serializer, key, klen) != 0)
+        return(ndpi_serialize_json_fail(serializer, &undo));
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
 
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
       NDPI_U64_FORMAT, (unsigned long long)value);
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
     if (ndpi_serializer_header_string(serializer, key, klen) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
       NDPI_U64_FORMAT, (unsigned long long)value);
     if(rc < 0 || (u_int)rc >= buff_diff)
@@ -1888,7 +2037,7 @@ int ndpi_serialize_binary_uint64(ndpi_serializer *_serializer,
     serializer->status.buffer.size_used += rc;
   } else {
     if(value <= 0xffffffff) {
-      return(ndpi_serialize_string_uint32(_serializer, key, value));
+      return(ndpi_serialize_binary_uint32(_serializer, key, klen, (u_int32_t)value));
     } else {
       serializer->buffer.data[serializer->status.buffer.size_used++] = (ndpi_serialization_string << 4) | ndpi_serialization_uint64;
       ndpi_serialize_single_string(serializer, key, klen);
@@ -1921,7 +2070,7 @@ int ndpi_serialize_binary_float(ndpi_serializer *_serializer,
 
 #ifdef OPTIMIZE_NUMERIC_KEYS
   if(ndpi_is_number(key, klen))
-    return(ndpi_serialize_uint32_float(_serializer, atoi(key), value, format));
+    return(ndpi_serialize_uint32_float(_serializer, ndpi_atoi_n(key, klen), value, format));
 #endif
 
   needed =
@@ -1932,7 +2081,7 @@ int ndpi_serialize_binary_float(ndpi_serializer *_serializer,
     32; /* Safety, because printing float might lead to LONG string */
 
   if(serializer->fmt == ndpi_serialization_format_json)
-    needed += 32 + klen;
+    needed += 32 + klen * 6 /* worst-case \u00XX key escape */;
 
   if(buff_diff < needed) {
     if(ndpi_extend_serializer_buffer(&serializer->buffer, needed - buff_diff) < 0)
@@ -1941,29 +2090,29 @@ int ndpi_serialize_binary_float(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      serializer->status.buffer.size_used += ndpi_json_string_escape(key, klen,
-        (char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff);
-      serializer->buffer.data[serializer->status.buffer.size_used] = ':';
-      serializer->status.buffer.size_used++;
+      if(ndpi_serialize_json_key(serializer, key, klen) != 0)
+        return(ndpi_serialize_json_fail(serializer, &undo));
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
 
-    rc = ndpi_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
+    rc = ndpi_serializer_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
     if (ndpi_serializer_header_string(serializer, key, klen) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
+    rc = ndpi_serializer_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
     if(rc < 0 || (u_int)rc >= buff_diff)
       return(-1);
     serializer->status.buffer.size_used += rc;
@@ -1999,7 +2148,7 @@ int ndpi_serialize_binary_double(ndpi_serializer *_serializer,
     32; /* Safety, because printing double might lead to LONG string */
 
   if(serializer->fmt == ndpi_serialization_format_json)
-    needed += 32 + klen;
+    needed += 32 + klen * 6 /* worst-case \u00XX key escape */;
 
   if(buff_diff < needed) {
     if(ndpi_extend_serializer_buffer(&serializer->buffer, needed - buff_diff) < 0)
@@ -2008,29 +2157,29 @@ int ndpi_serialize_binary_double(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      serializer->status.buffer.size_used += ndpi_json_string_escape(key, klen,
-        (char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff);
-      serializer->buffer.data[serializer->status.buffer.size_used] = ':';
-      serializer->status.buffer.size_used++;
+      if(ndpi_serialize_json_key(serializer, key, klen) != 0)
+        return(ndpi_serialize_json_fail(serializer, &undo));
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
 
-    rc = ndpi_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
+    rc = ndpi_serializer_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
     if (ndpi_serializer_header_string(serializer, key, klen) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
+    rc = ndpi_serializer_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, format, value);
     if(rc < 0 || (u_int)rc >= buff_diff)
       return(-1);
     serializer->status.buffer.size_used += rc;
@@ -2089,7 +2238,8 @@ static int ndpi_serialize_binary_raw(ndpi_serializer *_serializer,
     vlen;
 
   if(serializer->fmt == ndpi_serialization_format_json)
-    needed += 16 + klen + vlen;
+    /* Worst-case JSON escaping emits 6 bytes (\u00XX) per input byte. */
+    needed += 16 + klen * 6 + vlen * 6;
 
   if(buff_diff < needed) {
     if(ndpi_extend_serializer_buffer(&serializer->buffer, needed - buff_diff) < 0)
@@ -2098,27 +2248,29 @@ static int ndpi_serialize_binary_raw(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      serializer->status.buffer.size_used += ndpi_json_string_escape(key, klen,
-        (char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff);
-      serializer->buffer.data[serializer->status.buffer.size_used] = ':';
-      serializer->status.buffer.size_used++;
+      if(ndpi_serialize_json_key(serializer, key, klen) != 0)
+        return(ndpi_serialize_json_fail(serializer, &undo));
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
 
-    if (escape)
-      serializer->status.buffer.size_used += ndpi_json_string_escape(value, vlen,
-        (char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff);
-    else {
+    if (escape) {
+      if(ndpi_serialize_json_string(serializer, value, vlen) != 0)
+        return(ndpi_serialize_json_fail(serializer, &undo));
+    } else {
+      if(buff_diff < vlen)
+        return(ndpi_serialize_json_fail(serializer, &undo));
       memcpy(&serializer->buffer.data[serializer->status.buffer.size_used], value, vlen);
       serializer->status.buffer.size_used += vlen;
     }
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
     if (ndpi_serializer_header_string(serializer, key, klen) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
@@ -2149,7 +2301,7 @@ int ndpi_serialize_binary_binary(ndpi_serializer *_serializer,
 
 #ifdef OPTIMIZE_NUMERIC_KEYS
   if(ndpi_is_number(key, klen))
-    return(ndpi_serialize_uint32_binary(_serializer, atoi(key), value, vlen));
+    return(ndpi_serialize_uint32_binary(_serializer, ndpi_atoi_n(key, klen), value, vlen));
 #endif
 
   return(ndpi_serialize_binary_raw(_serializer, key, klen, value, vlen, 1 /* escape */));
@@ -2176,7 +2328,7 @@ int ndpi_serialize_string_string_len(ndpi_serializer *_serializer,
   if(serializer->fmt == ndpi_serialization_format_csv) {
     /* Key is ignored */
     u_int32_t buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    u_int16_t needed = value_len + 1 /* CVS separator */;
+    u_int32_t needed = (u_int32_t)value_len + 1 /* CVS separator */;
 
     if(buff_diff < needed) {
       if(ndpi_extend_serializer_buffer(&serializer->buffer, needed - buff_diff) < 0)
@@ -2208,8 +2360,14 @@ int ndpi_serialize_string_string_len(ndpi_serializer *_serializer,
 int ndpi_serialize_string_string(ndpi_serializer *_serializer,
 				 const char *key, const char *_value) {
   const char *value = _value ? _value : "";
+  size_t value_len = strlen(value);
 
-  return(ndpi_serialize_string_string_len(_serializer, key, value, strlen(value)));
+  /* The value length is u_int16_t in ndpi_serialize_string_string_len():
+     fail instead of silently truncating longer values */
+  if(value_len > 0xFFFF)
+    return(-1);
+
+  return(ndpi_serialize_string_string_len(_serializer, key, value, value_len));
 }
 
 /* ********************************** */
@@ -2235,10 +2393,10 @@ int ndpi_serialize_binary_boolean(ndpi_serializer *_serializer,
 
 #ifdef OPTIMIZE_NUMERIC_KEYS
   if(ndpi_is_number(key, klen))
-    return(ndpi_serialize_uint32_boolean(_serializer, atoi(key), value));
+    return(ndpi_serialize_uint32_boolean(_serializer, ndpi_atoi_n(key, klen), value));
 #endif
 
-  needed = klen + 16;
+  needed = 16 + klen * 6 /* worst-case \u00XX key escape */;
 
   if(buff_diff < needed) {
     if(ndpi_extend_serializer_buffer(&serializer->buffer, needed - buff_diff) < 0)
@@ -2247,31 +2405,31 @@ int ndpi_serialize_binary_boolean(ndpi_serializer *_serializer,
   }
 
   if(serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
     if (!(serializer->status.flags & NDPI_SERIALIZER_STATUS_LIST)) {
-      serializer->status.buffer.size_used += ndpi_json_string_escape(key, klen,
-        (char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff);
-      serializer->buffer.data[serializer->status.buffer.size_used] = ':';
-      serializer->status.buffer.size_used++;
+      if(ndpi_serialize_json_key(serializer, key, klen) != 0)
+        return(ndpi_serialize_json_fail(serializer, &undo));
       buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     }
 
-    rc = ndpi_snprintf((char *)
+    rc = ndpi_serializer_snprintf((char *)
       &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, "%s",
       value ? "true" : "false");
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else if(serializer->fmt == ndpi_serialization_format_csv) {
-    if (ndpi_serializer_header_string(serializer, key, strlen(key)) < 0) return(-1);
+    if (ndpi_serializer_header_string(serializer, key, klen) < 0) return(-1);
     ndpi_serialize_csv_pre(serializer);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
+    rc = ndpi_serializer_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff,
       "%s", value ? "true" : "false");
     if(rc < 0 || (u_int)rc >= buff_diff)
       return(-1);
@@ -2302,7 +2460,7 @@ int ndpi_serialize_start_of_list_binary(ndpi_serializer *_serializer,
      serializer->fmt != ndpi_serialization_format_tlv)
     return(-1);
 
-  needed = 16 + klen;
+  needed = 16 + klen * 6 /* worst-case \u00XX key escape */;
 
   if(buff_diff < needed) {
     if(ndpi_extend_serializer_buffer(&serializer->buffer, needed - buff_diff) < 0)
@@ -2311,23 +2469,25 @@ int ndpi_serialize_start_of_list_binary(ndpi_serializer *_serializer,
   }
 
   if (serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
-    serializer->status.buffer.size_used += ndpi_json_string_escape(key, klen,
-      (char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff);
+    if(ndpi_serialize_json_string(serializer, key, klen) != 0)
+      return(ndpi_serialize_json_fail(serializer, &undo));
 
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
-    rc = ndpi_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, ": [");
+    rc = ndpi_serializer_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, ": [");
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
 
     serializer->status.flags |= NDPI_SERIALIZER_STATUS_LIST | NDPI_SERIALIZER_STATUS_SOL;
 
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
   } else {
     serializer->buffer.data[serializer->status.buffer.size_used++] = ndpi_serialization_start_of_list;
     ndpi_serialize_single_string(serializer, key, klen);
@@ -2385,7 +2545,7 @@ int ndpi_serialize_start_of_block_binary(ndpi_serializer *_serializer,
      serializer->fmt != ndpi_serialization_format_tlv)
     return(-1);
 
-  needed = 16 + klen;
+  needed = 16 + klen * 6 /* worst-case \u00XX key escape */;
 
   if(buff_diff < needed) {
     if(ndpi_extend_serializer_buffer(&serializer->buffer, needed - buff_diff) < 0)
@@ -2394,19 +2554,21 @@ int ndpi_serialize_start_of_block_binary(ndpi_serializer *_serializer,
   }
 
   if (serializer->fmt == ndpi_serialization_format_json) {
-    ndpi_serialize_json_pre(_serializer);
+    ndpi_serializer_json_undo undo;
+
+    ndpi_serialize_json_pre(serializer, &undo);
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
 
-    serializer->status.buffer.size_used += ndpi_json_string_escape(key, klen,
-      (char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff);
+    if(ndpi_serialize_json_string(serializer, key, klen) != 0)
+      return(ndpi_serialize_json_fail(serializer, &undo));
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-    rc = ndpi_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, ": {");
+    rc = ndpi_serializer_snprintf((char *) &serializer->buffer.data[serializer->status.buffer.size_used], buff_diff, ": {");
     if(rc < 0 || (u_int)rc >= buff_diff)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
     serializer->status.buffer.size_used += rc;
     buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
     if(ndpi_serialize_json_post(_serializer) != 0)
-      return(-1);
+      return(ndpi_serialize_json_fail(serializer, &undo));
 
     serializer->status.flags |= NDPI_SERIALIZER_STATUS_SOB;
   } else /* ndpi_serialization_format_tlv */ {
@@ -2497,7 +2659,7 @@ void ndpi_serializer_rollback_snapshot(ndpi_serializer *_serializer) {
     memcpy(&serializer->status, &serializer->snapshot, sizeof(ndpi_private_serializer_status));
     serializer->has_snapshot = 0;
 
-    if(serializer->fmt == ndpi_serialization_format_json) {
+    if(serializer->fmt == ndpi_serialization_format_json && serializer->status.buffer.size_used > 0) {
       if(serializer->status.flags & NDPI_SERIALIZER_STATUS_ARRAY) {
         if (!serializer->multiline_json_array)
           serializer->buffer.data[serializer->status.buffer.size_used-1] = ']';
@@ -2519,6 +2681,12 @@ int ndpi_init_deserializer_buf(ndpi_deserializer *_deserializer,
 			       u_int32_t serialized_buffer_len) {
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
 
+  /* Zero the (caller-provided, possibly uninitialized) deserializer first: it
+     shares its layout with the serializer, and ndpi_reset_serializer() reads
+     serializer-only fields (multiline_json_array, inner_json) on its non-TLV
+     paths, which a deserializer never sets otherwise. */
+  memset(deserializer, 0, sizeof(*deserializer));
+
   if(serialized_buffer == NULL)
     return(-3);
 
@@ -2529,6 +2697,11 @@ int ndpi_init_deserializer_buf(ndpi_deserializer *_deserializer,
 
   if(deserializer->buffer.data[0] != 1)
     return(-2); /* Invalid version */
+
+  /* Only TLV can be deserialized. Any other format would also make
+     ndpi_reset_serializer() write into the caller's (untrusted) buffer */
+  if(deserializer->buffer.data[1] != ndpi_serialization_format_tlv)
+    return(-2);
 
   deserializer->buffer.size = serialized_buffer_len;
   deserializer->fmt         = deserializer->buffer.data[1];
@@ -2622,13 +2795,18 @@ ndpi_serialization_type ndpi_deserialize_get_item_type(ndpi_deserializer *_deser
 /* ********************************** */
 
 static inline int ndpi_deserialize_get_single_string_size(ndpi_private_deserializer *deserializer, u_int32_t offset) {
-  u_int32_t buff_diff = deserializer->buffer.size - offset;
-  u_int16_t expected, str_len;
+  u_int32_t buff_diff;
+  u_int32_t expected;
+  u_int16_t str_len;
+
+  if(offset > deserializer->buffer.size) return(-2);
+  buff_diff = deserializer->buffer.size - offset;
 
   expected = sizeof(u_int16_t) /* len */;
   if(buff_diff < expected) return(-2);
 
-  str_len = ntohs(*((u_int16_t *) &deserializer->buffer.data[offset]));
+  memcpy(&str_len, &deserializer->buffer.data[offset], sizeof(str_len)); /* may be unaligned */
+  str_len = ntohs(str_len);
 
   expected += str_len;
   if(buff_diff < expected) return(-2);
@@ -2639,29 +2817,36 @@ static inline int ndpi_deserialize_get_single_string_size(ndpi_private_deseriali
 /* ********************************** */
 
 static inline int ndpi_deserialize_get_single_size(ndpi_private_deserializer *deserializer, ndpi_serialization_type type, u_int32_t offset) {
-  u_int16_t size;
+  int size;
+  u_int32_t avail = (offset <= deserializer->buffer.size) ? (deserializer->buffer.size - offset) : 0;
 
   switch(type) {
   case ndpi_serialization_uint8:
   case ndpi_serialization_int8:
+    if(avail < sizeof(u_int8_t)) return(-2);
     size = sizeof(u_int8_t);
     break;
   case ndpi_serialization_uint16:
   case ndpi_serialization_int16:
+    if(avail < sizeof(u_int16_t)) return(-2);
     size = sizeof(u_int16_t);
     break;
   case ndpi_serialization_uint32:
   case ndpi_serialization_int32:
+    if(avail < sizeof(u_int32_t)) return(-2);
     size = sizeof(u_int32_t);
     break;
   case ndpi_serialization_uint64:
   case ndpi_serialization_int64:
+    if(avail < sizeof(u_int64_t)) return(-2);
     size = sizeof(u_int64_t);
     break;
   case ndpi_serialization_float:
+    if(avail < sizeof(float)) return(-2);
     size = sizeof(float);
     break;
   case ndpi_serialization_double:
+    if(avail < sizeof(double)) return(-2);
     size = sizeof(double);
     break;
   case ndpi_serialization_string:
@@ -2691,7 +2876,7 @@ int ndpi_deserialize_next(ndpi_deserializer *_deserializer) {
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer *) _deserializer;
   u_int32_t buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   ndpi_serialization_type kt, et;
-  u_int16_t expected;
+  u_int32_t expected;
   int size;
 
   expected = sizeof(u_int8_t) /* type */;
@@ -2724,7 +2909,7 @@ int ndpi_deserialize_key_uint32(ndpi_deserializer *_deserializer,
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
   u_int32_t offset, buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   ndpi_serialization_type kt;
-  u_int16_t expected;
+  u_int32_t expected;
   u_int16_t v16;
   u_int8_t v8;
   int size;
@@ -2767,7 +2952,7 @@ int ndpi_deserialize_key_string(ndpi_deserializer *_deserializer,
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
   ndpi_serialization_type kt;
   u_int32_t buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
-  u_int16_t expected;
+  u_int32_t expected;
   int size;
 
   expected = sizeof(u_int8_t) /* type */;
@@ -2779,6 +2964,9 @@ int ndpi_deserialize_key_string(ndpi_deserializer *_deserializer,
 
   size = ndpi_deserialize_get_single_size(deserializer, kt, deserializer->status.buffer.size_used + expected);
   if(size < 0) return(-2);
+
+  if(kt != ndpi_serialization_string) /* Only a string key has a string body to read */
+    return(-1);
 
   ndpi_deserialize_single_string(deserializer, deserializer->status.buffer.size_used + expected, key);
 
@@ -2794,7 +2982,7 @@ int ndpi_deserialize_value_uint32(ndpi_deserializer *_deserializer,
   u_int32_t offset, buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   u_int16_t v16;
   u_int8_t v8;
-  u_int16_t expected;
+  u_int32_t expected;
   int size;
 
   expected = sizeof(u_int8_t) /* type */;
@@ -2840,7 +3028,7 @@ int ndpi_deserialize_value_uint64(ndpi_deserializer *_deserializer,
   ndpi_serialization_type kt, et;
   u_int32_t buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   u_int32_t v32;
-  u_int16_t expected;
+  u_int32_t expected;
   int size;
   int rc;
 
@@ -2878,7 +3066,7 @@ int ndpi_deserialize_value_int32(ndpi_deserializer *_deserializer,
   u_int32_t offset, buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   int16_t v16;
   int8_t v8;
-  u_int16_t expected;
+  u_int32_t expected;
   int size;
 
   expected = sizeof(u_int8_t) /* type */;
@@ -2924,7 +3112,7 @@ int ndpi_deserialize_value_int64(ndpi_deserializer *_deserializer,
   ndpi_serialization_type kt, et;
   u_int32_t buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   int32_t v32;
-  u_int16_t expected;
+  u_int32_t expected;
   int size;
   int rc;
 
@@ -2961,7 +3149,7 @@ int ndpi_deserialize_value_float(ndpi_deserializer *_deserializer,
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
   ndpi_serialization_type kt, et;
   u_int32_t buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
-  u_int16_t expected;
+  u_int32_t expected;
   int size;
 
   expected = sizeof(u_int8_t) /* type */;
@@ -2993,7 +3181,7 @@ int ndpi_deserialize_value_double(ndpi_deserializer *_deserializer,
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
   ndpi_serialization_type kt, et;
   u_int32_t buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
-  u_int16_t expected;
+  u_int32_t expected;
   int size;
 
   expected = sizeof(u_int8_t) /* type */;
@@ -3026,7 +3214,7 @@ int ndpi_deserialize_value_string(ndpi_deserializer *_deserializer,
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
   ndpi_serialization_type kt, et;
   u_int32_t buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
-  u_int16_t expected;
+  u_int32_t expected;
   int size;
 
   expected = sizeof(u_int8_t) /* type */;
@@ -3063,7 +3251,7 @@ int ndpi_deserialize_clone_item(ndpi_deserializer *_deserializer, ndpi_serialize
   u_int32_t src_buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   u_int32_t dst_buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
   ndpi_serialization_type kt, et;
-  u_int16_t expected;
+  u_int32_t expected;
   int size;
 
   if(serializer->fmt != ndpi_serialization_format_tlv)
@@ -3087,6 +3275,8 @@ int ndpi_deserialize_clone_item(ndpi_deserializer *_deserializer, ndpi_serialize
 
   expected += size;
 
+  if(src_buff_diff < expected) return(-2);
+
   if(dst_buff_diff < expected) {
     if(ndpi_extend_serializer_buffer(&serializer->buffer, expected - dst_buff_diff) < 0)
       return(-1);
@@ -3106,6 +3296,7 @@ int ndpi_deserialize_clone_item(ndpi_deserializer *_deserializer, ndpi_serialize
 
 /* Clone all elements in deserializer to serializer (this can be used to convert a TLV record to JSON) */
 int ndpi_deserialize_clone_all(ndpi_deserializer *deserializer, ndpi_serializer *serializer) {
+  ndpi_private_deserializer *d = (ndpi_private_deserializer *) deserializer;
   ndpi_serialization_type kt, et;
   u_int32_t u32, k32 = 0;
   int32_t i32;
@@ -3116,6 +3307,21 @@ int ndpi_deserialize_clone_all(ndpi_deserializer *deserializer, ndpi_serializer 
   int key_is_string;
 
   while((et = ndpi_deserialize_get_item_type(deserializer, &kt)) != ndpi_serialization_unknown) {
+
+    /* Validate the whole record is present before reading it (untrusted input).
+       This avoids NULL/out-of-bounds key/value reads on a truncated record, and
+       guarantees ndpi_deserialize_next() can advance the cursor below (no spin). */
+    {
+      ndpi_serialization_type rkt = ndpi_deserialize_get_key_subtype(d);
+      ndpi_serialization_type ret = ndpi_deserialize_get_value_subtype(d);
+      u_int32_t off = d->status.buffer.size_used + sizeof(u_int8_t) /* type */;
+      int ksz = ndpi_deserialize_get_single_size(d, rkt, off);
+      int vsz;
+
+      if(ksz < 0) break;
+      vsz = ndpi_deserialize_get_single_size(d, ret, off + ksz);
+      if(vsz < 0) break;
+    }
 
     if(et == ndpi_serialization_end_of_record) {
       ndpi_serialize_end_of_record(serializer);
@@ -3191,7 +3397,8 @@ int ndpi_deserialize_clone_all(ndpi_deserializer *deserializer, ndpi_serializer 
     }
 
    next:
-    ndpi_deserialize_next(deserializer);
+    if(ndpi_deserialize_next(deserializer) != 0)
+      break; /* Stop on error so a non-advancing cursor can't loop forever */
   }
 
   return(0);

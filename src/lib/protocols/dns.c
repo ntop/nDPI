@@ -36,7 +36,8 @@
 
 static void search_dns_tcp_udp(struct ndpi_detection_module_struct *ndpi_struct,
                                struct ndpi_flow_struct *flow,
-			       struct ndpi_flow_struct_dns_metadata *dns);
+			       struct ndpi_flow_struct_dns_metadata *dns,
+			       u_int8_t strict_geometry);
 
 static int search_dns_again(struct ndpi_detection_module_struct *ndpi_struct,
 			    struct ndpi_flow_struct *flow);
@@ -105,21 +106,6 @@ static void ndpi_check_dns_type(struct ndpi_detection_module_struct *ndpi_struct
 
 /* *********************************************** */
 
-static u_int16_t checkPort(u_int16_t port) {
-  switch(port) {
-  case DNS_PORT:
-    return(NDPI_PROTOCOL_DNS);
-  case LLMNR_PORT:
-    return(NDPI_PROTOCOL_LLMNR);
-  case MDNS_PORT:
-    return(NDPI_PROTOCOL_MDNS);
-  }
-
-  return(0);
-}
-
-/* *********************************************** */
-
 static int isMDNSMulticastAddress(struct ndpi_packet_struct * const packet)
 {
   return (packet->iph && ntohl(packet->iph->daddr) == 0xE00000FB /* multicast: 224.0.0.251 */) ||
@@ -128,6 +114,8 @@ static int isMDNSMulticastAddress(struct ndpi_packet_struct * const packet)
      ntohl(packet->iphv6->ip6_dst.u6_addr.u6_addr32[2]) == 0x00000000 &&
      ntohl(packet->iphv6->ip6_dst.u6_addr.u6_addr32[3]) == 0x000000FB /* multicast: FF02::FB */);
 }
+
+/* *********************************************** */
 
 static int isLLMNRMulticastAddress(struct ndpi_packet_struct *const packet)
 {
@@ -140,19 +128,39 @@ static int isLLMNRMulticastAddress(struct ndpi_packet_struct *const packet)
 
 /* *********************************************** */
 
-static u_int16_t checkDNSSubprotocol(struct ndpi_detection_module_struct *ndpi_struct,
-                                     u_int16_t sport, u_int16_t dport) {
-  u_int16_t rc = checkPort(sport);
+/*
+  Classification is based on the current packet only (not on the flow
+  client/server ports, that are a guess and can be wrong, i.e. on
+  response-only flows or with queries sent from port 53):
+  * queries: the multicast group is authoritative; otherwise the
+    responder (i.e. destination) port. Unicast queries are allowed both
+    by MDNS (RFC6762 5.5) and by LLMNR (RFC4795 2.4, also over TCP)
+  * responses: the responder (i.e. source) port is authoritative
+*/
+static u_int16_t checkDNSSubprotocol(struct ndpi_packet_struct *packet,
+				     bool is_response) {
+  u_int16_t responder_port = 0;
 
-  if(rc == 0)
-    rc = checkPort(dport);
+  if(!is_response) {
+    if(isMDNSMulticastAddress(packet))
+      return(NDPI_PROTOCOL_MDNS);
+    if(isLLMNRMulticastAddress(packet))
+      return(NDPI_PROTOCOL_LLMNR);
+  }
 
-  if(rc == 0 && ndpi_struct->cfg.dns_custom_port != 0 &&
-     (sport == (u_int16_t)ndpi_struct->cfg.dns_custom_port ||
-      dport == (u_int16_t)ndpi_struct->cfg.dns_custom_port))
-    return NDPI_PROTOCOL_DNS;
+  if(packet->udp)
+    responder_port = ntohs(is_response ? packet->udp->source : packet->udp->dest);
+  else if(packet->tcp)
+    responder_port = ntohs(is_response ? packet->tcp->source : packet->tcp->dest);
 
-  return rc == 0 ? NDPI_PROTOCOL_DNS : rc;
+  switch(responder_port) {
+  case MDNS_PORT:
+    return(NDPI_PROTOCOL_MDNS);
+  case LLMNR_PORT:
+    return(NDPI_PROTOCOL_LLMNR);
+  default:
+    return(NDPI_PROTOCOL_DNS);
+  }
 }
 
 /* *********************************************** */
@@ -167,19 +175,75 @@ static u_int16_t get16(u_int *i, const u_int8_t *payload) {
 
 /* *********************************************** */
 
-static u_int getNameLength(u_int i, const u_int8_t *payload, u_int payloadLen) {
-  if(i >= payloadLen)
-    return(0);
-  else if(payload[i] == 0x00)
-    return(1);
-  else if((payload[i] & 0xC0)== 0xC0)
-    return(2);
-  else {
-    u_int8_t len = payload[i];
-    u_int8_t off = len + 1;
+static int is_valid_qclass(u_int16_t qclass) {
+  return qclass == 1   /* IN */   ||
+         qclass == 3   /* CH */   ||
+         qclass == 4   /* HS */   ||
+         qclass == 254 /* NONE */ ||
+         qclass == 255 /* ANY */;
+}
 
-    return(off + getNameLength(i+off, payload, payloadLen));
+/* *********************************************** */
+
+static u_int getNameLength(u_int i, const u_int8_t *payload, u_int payloadLen,
+                           u_int message_offset, u_int8_t validate_encoding) {
+  u_int x = i, encoded_len = 0, name_len = 0;
+  u_int8_t jumped = 0;
+
+  /* Strict validation gates arbitrary-port detection. Compatibility mode keeps
+     established parsing and risk behavior for traffic on trusted DNS ports. */
+  while(x < payloadLen) {
+    u_int8_t len = payload[x];
+
+    if(len == 0) {
+      if(name_len + 1 > 255)
+        return 0;
+
+      if(!jumped)
+        encoded_len++;
+
+      return encoded_len;
+    }
+
+    if((len & 0xC0) == 0xC0) {
+      u_int pointer;
+
+      if(!validate_encoding)
+        return encoded_len + 2;
+
+      if(x + 1 >= payloadLen)
+        return 0;
+
+      pointer = message_offset + (((u_int)(len & 0x3F) << 8) | payload[x + 1]);
+      /* RFC 1035 compression pointers refer to a prior occurrence. */
+      if(pointer < message_offset + sizeof(struct ndpi_dns_packet_header) ||
+         pointer >= x)
+        return 0;
+
+      if(!jumped) {
+        encoded_len += 2;
+        jumped = 1;
+      }
+
+      x = pointer;
+      continue;
+    }
+
+    if(validate_encoding) {
+      if((len & 0xC0) != 0 ||
+         x + 1 + len > payloadLen || name_len + 1 + len > 254)
+        return 0;
+
+      name_len += 1 + len;
+    }
+
+    if(!jumped)
+      encoded_len += 1 + len;
+
+    x += 1 + len;
   }
+
+  return validate_encoding ? 0 : encoded_len;
 }
 /*
   See
@@ -319,7 +383,9 @@ static int process_queries(struct ndpi_detection_module_struct *ndpi_struct,
 			   struct ndpi_flow_core_struct *core,
 			   struct ndpi_flow_struct_dns_metadata *dns,
                            struct ndpi_dns_packet_header *dns_header,
-                           u_int payload_offset) {
+                           u_int payload_offset,
+                           u_int16_t *first_query_type,
+                           u_int8_t *valid_query_fields) {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
   u_int x = payload_offset;
   u_int16_t rsp_type;
@@ -328,27 +394,40 @@ static int process_queries(struct ndpi_detection_module_struct *ndpi_struct,
   for(num = 0; num < dns_header->num_queries; num++) {
     u_int16_t data_len;
 
+    if(x >= packet->payload_packet_len)
+      return -1;
+
     if((data_len = getNameLength(x, packet->payload,
-                                 packet->payload_packet_len)) == 0) {
+                                 packet->payload_packet_len,
+                                 packet->tcp ? 2 : 0,
+                                 valid_query_fields != NULL)) == 0) {
       return -1;
     } else
       x += data_len;
 
-    if(data_len > 253)
+    if(data_len > 255 && core != NULL)
       ndpi_set_risk(ndpi_struct, core, NDPI_MALFORMED_PACKET, "Invalid DNS Query Lenght");
 
     if((x+4) > packet->payload_packet_len) {
-      ndpi_set_risk(ndpi_struct, core, NDPI_MALFORMED_PACKET, "Invalid DNS Query Lenght");
+      if(core != NULL)
+        ndpi_set_risk(ndpi_struct, core, NDPI_MALFORMED_PACKET, "Invalid DNS Query Lenght");
       return -1;
     }
 
     rsp_type = get16(&x, packet->payload);
 
+    if(valid_query_fields != NULL &&
+       (rsp_type == 0 || !is_valid_qclass(ntohs(get_u_int16_t(packet->payload, x)))))
+      *valid_query_fields = 0;
+
+    if(num == 0 && first_query_type != NULL)
+      *first_query_type = rsp_type;
+
 #ifdef DNS_DEBUG
     printf("[DNS] [response (query)] response_type=%d\n", rsp_type);
 #endif
-    
-    if(dns->query_type == 0) {
+
+    if(dns != NULL && dns->query_type == 0) {
       /* In case we missed the query packet... */
       dns->query_type = rsp_type;
     }
@@ -382,7 +461,8 @@ static int process_answers(struct ndpi_detection_module_struct *ndpi_struct,
     u_int16_t data_len;
 
     if((data_len = getNameLength(x, packet->payload,
-                                 packet->payload_packet_len)) == 0) {
+                                 packet->payload_packet_len,
+                                 packet->tcp ? 2 : 0, 0)) == 0) {
       return -1;
     } else
       x += data_len;
@@ -475,8 +555,8 @@ static int process_answers(struct ndpi_detection_module_struct *ndpi_struct,
           if(ndpi_struct->cfg.fpc_enabled &&
              proto->app_protocol != NDPI_PROTOCOL_UNKNOWN &&
              proto->app_protocol != proto->master_protocol &&
-             ndpi_struct->fpc_dns_cache) {
-            ndpi_lru_add_to_cache(ndpi_struct->fpc_dns_cache,
+             ndpi_struct->lru_caches[NDPI_LRUCACHE_FPC_DNS]) {
+            ndpi_lru_add_to_cache(ndpi_struct->lru_caches[NDPI_LRUCACHE_FPC_DNS],
                                   fpc_dns_cache_key_from_packet(packet->payload + x, data_len),
                                   proto->app_protocol,
                                   ndpi_get_current_time(core));
@@ -507,7 +587,7 @@ static int process_answers(struct ndpi_detection_module_struct *ndpi_struct,
 /* *********************************************** */
 
 static int process_additionals(struct ndpi_detection_module_struct *ndpi_struct,
-			       struct ndpi_flow_struct_dns_metadata *dns,			       
+			       struct ndpi_flow_struct_dns_metadata *dns,
                                struct ndpi_dns_packet_header *dns_header,
                                u_int payload_offset) {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
@@ -540,7 +620,8 @@ static int process_additionals(struct ndpi_detection_module_struct *ndpi_struct,
       }
 
       if((data_len = getNameLength(x, packet->payload,
-                                   packet->payload_packet_len)) == 0) {
+                                   packet->payload_packet_len,
+                                   packet->tcp ? 2 : 0, 0)) == 0) {
         return -1;
       } else
         x += data_len;
@@ -587,7 +668,8 @@ static int process_additionals(struct ndpi_detection_module_struct *ndpi_struct,
         return -1;
       }
 
-      if((data_len = getNameLength(x, packet->payload, packet->payload_packet_len)) == 0) {
+      if((data_len = getNameLength(x, packet->payload, packet->payload_packet_len,
+                                   packet->tcp ? 2 : 0, 0)) == 0) {
         return -1;
       } else
         x += data_len;
@@ -642,7 +724,8 @@ static int process_additionals(struct ndpi_detection_module_struct *ndpi_struct,
         x += 6;
       }
 
-      if((data_len = getNameLength(x, packet->payload, packet->payload_packet_len)) == 0) {
+      if((data_len = getNameLength(x, packet->payload, packet->payload_packet_len,
+                                   packet->tcp ? 2 : 0, 0)) == 0) {
         return -1;
       } else
         x += data_len;
@@ -655,7 +738,6 @@ static int process_additionals(struct ndpi_detection_module_struct *ndpi_struct,
 /* *********************************************** */
 
 static int is_valid_dns(struct ndpi_detection_module_struct *ndpi_struct,
-			struct ndpi_flow_core_struct *core,
 			struct ndpi_dns_packet_header *dns_header,
 			u_int payload_offset, u_int8_t *is_query) {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
@@ -678,7 +760,6 @@ static int is_valid_dns(struct ndpi_detection_module_struct *ndpi_struct,
   else
     *is_query = 0;
 
-
   if(dns_header->num_answers > NDPI_MAX_DNS_REQUESTS ||
      dns_header->authority_rrs > NDPI_MAX_DNS_REQUESTS ||
      dns_header->additional_rrs > NDPI_MAX_DNS_REQUESTS) {
@@ -686,7 +767,6 @@ static int is_valid_dns(struct ndpi_detection_module_struct *ndpi_struct,
   }
 
   if(*is_query) {
-
     if(dns_header->num_answers == 0 && dns_header->num_queries == 0 &&
        dns_header->additional_rrs == 0 && dns_header->authority_rrs == 0)
       return 0;
@@ -702,7 +782,7 @@ static int is_valid_dns(struct ndpi_detection_module_struct *ndpi_struct,
     }
   } else {
     if(((dns_header->num_queries > 0 && dns_header->num_queries <= NDPI_MAX_DNS_REQUESTS) || /* Don't assume that num_queries must be zero */
-        (checkDNSSubprotocol(ndpi_struct, ntohs(core->c_port), ntohs(core->s_port)) == NDPI_PROTOCOL_MDNS && dns_header->num_queries == 0)) &&
+        (checkDNSSubprotocol(packet, true) == NDPI_PROTOCOL_MDNS && dns_header->num_queries == 0)) &&
        ((dns_header->num_answers > 0 && dns_header->num_answers <= NDPI_MAX_DNS_REQUESTS) ||
         (dns_header->authority_rrs > 0 && dns_header->authority_rrs <= NDPI_MAX_DNS_REQUESTS) ||
         (dns_header->additional_rrs > 0 && dns_header->additional_rrs <= NDPI_MAX_DNS_REQUESTS) ||
@@ -717,7 +797,7 @@ static int is_valid_dns(struct ndpi_detection_module_struct *ndpi_struct,
       return 1;
     }
   }
-  
+
   return 0;
 }
 
@@ -747,7 +827,8 @@ static void dns_tcp_reasm_enable_extra(struct ndpi_detection_module_struct *ndpi
      core->detected_protocol_stack[0] == NDPI_PROTOCOL_UNKNOWN)
     return;
 
-  if(!ndpi_struct->cfg.dns_parse_response_enabled)
+  if(!ndpi_struct->cfg.dns_parse_response_enabled ||
+     ndpi_struct->cfg.dns_max_packets_extra_dissection == 0)
     return;
 
   if(core->detected_protocol_stack[0] == NDPI_PROTOCOL_LLMNR ||
@@ -854,7 +935,7 @@ static int dns_tcp_process(struct ndpi_detection_module_struct *ndpi_struct,
 
     packet->payload = (u_int8_t *)&original_payload[offset];
     packet->payload_packet_len = (u_int16_t)total_len;
-    search_dns_tcp_udp(ndpi_struct, flow, dns);
+    search_dns_tcp_udp(ndpi_struct, flow, dns, 0);
     processed = 1;
 
     packet->payload = original_payload;
@@ -929,7 +1010,7 @@ static int dns_tcp_process(struct ndpi_detection_module_struct *ndpi_struct,
 
     packet->payload = (u_int8_t *)reasm->buf;
     packet->payload_packet_len = (u_int16_t)total_len;
-    search_dns_tcp_udp(ndpi_struct, flow, dns);
+    search_dns_tcp_udp(ndpi_struct, flow, dns, 0);
     processed = 1;
 
     packet->payload = original_payload;
@@ -965,7 +1046,7 @@ static int search_dns_again(struct ndpi_detection_module_struct *ndpi_struct, st
   }
 
   /* possibly dissect the DNS reply */
-  search_dns_tcp_udp(ndpi_struct, flow, &flow->metadata.protos.dns);
+  search_dns_tcp_udp(ndpi_struct, flow, &flow->metadata.protos.dns, 0);
 
   return keep_extra_dissection( &flow->metadata.protos.dns);
 }
@@ -975,7 +1056,8 @@ static int search_dns_again(struct ndpi_detection_module_struct *ndpi_struct, st
 static int process_hostname(struct ndpi_detection_module_struct *ndpi_struct,
                             struct ndpi_flow_struct *flow,
                             struct ndpi_dns_packet_header *dns_header,
-                            ndpi_master_app_protocol *proto) {
+                            ndpi_master_app_protocol *proto,
+			    bool is_response) {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
   char *dot;
   u_int len, is_mdns, off = sizeof(struct ndpi_dns_packet_header) + (packet->tcp ? 2 : 0);
@@ -984,7 +1066,7 @@ static int process_hostname(struct ndpi_detection_module_struct *ndpi_struct,
   char invalid_character = 0;
   struct ndpi_flow_core_struct *core = &flow->core;
 
-  proto->master_protocol = checkDNSSubprotocol(ndpi_struct, ntohs(core->c_port), ntohs(core->s_port));
+  proto->master_protocol = checkDNSSubprotocol(packet, is_response);
   proto->app_protocol = core->detected_protocol_stack[1] != NDPI_PROTOCOL_UNKNOWN ? core->detected_protocol_stack[0] : NDPI_PROTOCOL_UNKNOWN;
 
   /* We try to get hostname only from "standard" query/answer */
@@ -1029,12 +1111,12 @@ static int process_hostname(struct ndpi_detection_module_struct *ndpi_struct,
           and this might be an issue or indicate an exfiltration
         */
 
-        if(ends_with(ndpi_struct, _hostname, "multi.surbl.org")
-           || ends_with(ndpi_struct, _hostname, "spamhaus.org")
-           || ends_with(ndpi_struct, _hostname, "rackcdn.com")
-           || ends_with(ndpi_struct, _hostname, "akamaiedge.net")
-           || ends_with(ndpi_struct, _hostname, "mx-verification.google.com")
-           || ends_with(ndpi_struct, _hostname, "amazonaws.com")
+        if(ndpi_ends_with(ndpi_struct, _hostname, "multi.surbl.org")
+           || ndpi_ends_with(ndpi_struct, _hostname, "spamhaus.org")
+           || ndpi_ends_with(ndpi_struct, _hostname, "rackcdn.com")
+           || ndpi_ends_with(ndpi_struct, _hostname, "akamaiedge.net")
+           || ndpi_ends_with(ndpi_struct, _hostname, "mx-verification.google.com")
+           || ndpi_ends_with(ndpi_struct, _hostname, "amazonaws.com")
            )
           ; /* Check common domain exceptions [TODO: if the list grows too much use a different datastructure] */
         else
@@ -1067,14 +1149,17 @@ static int process_hostname(struct ndpi_detection_module_struct *ndpi_struct,
 
 static void search_dns_tcp_udp(struct ndpi_detection_module_struct *ndpi_struct,
                                struct ndpi_flow_struct *flow,
-			       struct ndpi_flow_struct_dns_metadata *dns) {
+			       struct ndpi_flow_struct_dns_metadata *dns,
+			       u_int8_t strict_geometry) {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
   int payload_offset = 0;
   u_int8_t is_query;
   struct ndpi_dns_packet_header dns_header;
   u_int off;
+  u_int16_t strict_query_type = 0;
+  u_int8_t valid_query_fields = 1;
   ndpi_master_app_protocol proto;
-  int rc;
+  int rc, strict_questions_end = -1;
   struct ndpi_flow_core_struct *core = &flow->core;
 
   if(packet->udp != NULL) {
@@ -1083,7 +1168,7 @@ static void search_dns_tcp_udp(struct ndpi_detection_module_struct *ndpi_struct,
     payload_offset = 2;
   }
 
-  if(!is_valid_dns(ndpi_struct, core, &dns_header, payload_offset, &is_query)) {
+  if(!is_valid_dns(ndpi_struct, &dns_header, payload_offset, &is_query)) {
 #ifdef DNS_DEBUG
     printf("[DNS] invalid packet\n");
 #endif
@@ -1092,19 +1177,38 @@ static void search_dns_tcp_udp(struct ndpi_detection_module_struct *ndpi_struct,
     } else {
       ndpi_set_risk(ndpi_struct, core, NDPI_MALFORMED_PACKET, "Invalid DNS Header");
     }
-    
+
     return;
   }
 
-  process_hostname(ndpi_struct, flow, &dns_header, &proto);
-
   off = sizeof(struct ndpi_dns_packet_header) + payload_offset;
+
+  /* Validate arbitrary-port candidates before touching the protocol union. */
+  if(strict_geometry) {
+    if(dns_header.num_queries == 0 ||
+       dns_header.num_queries > NDPI_MAX_DNS_REQUESTS ||
+       (strict_questions_end = process_queries(ndpi_struct, NULL, NULL, &dns_header, off,
+                                               &strict_query_type,
+                                               &valid_query_fields)) == -1 ||
+       !valid_query_fields) {
+      NDPI_EXCLUDE_CORE_DISSECTOR(ndpi_struct, core);
+      return;
+    }
+  }
+
+  process_hostname(ndpi_struct, flow, &dns_header, &proto, !is_query);
 
   if(is_query) {
     dns->is_query = 1;
     dns->transaction_id = dns_header.tr_id;
 
-    rc = process_queries(ndpi_struct, core, dns, &dns_header, off);
+    if(strict_geometry) {
+      rc = strict_questions_end;
+      if(dns->query_type == 0)
+        dns->query_type = strict_query_type;
+    } else {
+      rc = process_queries(ndpi_struct, core, dns, &dns_header, off, NULL, NULL);
+    }
 #ifdef DNS_DEBUG
     if(rc == -1)
       printf("[DNS] Error queries (query msg)\n");
@@ -1132,7 +1236,13 @@ static void search_dns_tcp_udp(struct ndpi_detection_module_struct *ndpi_struct,
       }
     }
 
-    rc = process_queries(ndpi_struct, core, dns, &dns_header, off);
+    if(strict_geometry) {
+      rc = strict_questions_end;
+      if(dns->query_type == 0)
+        dns->query_type = strict_query_type;
+    } else {
+      rc = process_queries(ndpi_struct, core, dns, &dns_header, off, NULL, NULL);
+    }
     if(rc == -1) {
 #ifdef DNS_DEBUG
       printf("[DNS] Error queries (response msg)\n");
@@ -1140,7 +1250,7 @@ static void search_dns_tcp_udp(struct ndpi_detection_module_struct *ndpi_struct,
     } else {
       off = rc;
       rc = process_answers(ndpi_struct, core, dns, &dns_header, off, &proto);
-      
+
       if(rc == -1) {
 #ifdef DNS_DEBUG
         printf("[DNS] Error answers\n");
@@ -1189,6 +1299,7 @@ static void search_dns_tcp_udp(struct ndpi_detection_module_struct *ndpi_struct,
 
   if(!core->extra_packets_func &&
      ndpi_struct->cfg.dns_parse_response_enabled &&
+     ndpi_struct->cfg.dns_max_packets_extra_dissection > 0 &&
      /* We have never triggered extra-dissection for LLMNR. Keep the old behavior */
      core->detected_protocol_stack[0] != NDPI_PROTOCOL_LLMNR &&
      core->detected_protocol_stack[1] != NDPI_PROTOCOL_LLMNR) {
@@ -1233,6 +1344,7 @@ bool ndpi_search_dns_tcp_udp_internal(struct ndpi_detection_module_struct *ndpi_
 				      struct ndpi_flow_struct_dns_metadata *dns) {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
   u_int16_t s_port = 0, d_port = 0;
+  u_int8_t strict_geometry = 0;
   struct ndpi_flow_core_struct *core = &flow->core;
 
   NDPI_LOG_DBG(ndpi_struct, "search DNS\n");
@@ -1240,17 +1352,6 @@ bool ndpi_search_dns_tcp_udp_internal(struct ndpi_detection_module_struct *ndpi_
   if(packet->udp != NULL) {
     s_port = ntohs(packet->udp->source);
     d_port = ntohs(packet->udp->dest);
-
-    /* For MDNS/LLMNR: If the packet is not a response, dest addr needs to be multicast. */
-    if ((d_port == MDNS_PORT && isMDNSMulticastAddress(packet) == 0) ||
-        (d_port == LLMNR_PORT && isLLMNRMulticastAddress(packet) == 0)) {
-      if (packet->payload_packet_len > 5 &&
-	  ntohs(get_u_int16_t(packet->payload, 2)) != 0 &&
-	  ntohs(get_u_int16_t(packet->payload, 4)) != 0) {
-	NDPI_EXCLUDE_CORE_DISSECTOR(ndpi_struct, core);
-	return(false);
-      }
-    }
   } else if(packet->tcp != NULL) {
     s_port = ntohs(packet->tcp->source);
     d_port = ntohs(packet->tcp->dest);
@@ -1259,7 +1360,7 @@ bool ndpi_search_dns_tcp_udp_internal(struct ndpi_detection_module_struct *ndpi_
   /* DNS on nonstandard ports is opt-in to avoid false positives. */
   if(s_port == DNS_PORT   || d_port == DNS_PORT  ||
      s_port == MDNS_PORT  || d_port == MDNS_PORT ||
-     d_port == LLMNR_PORT ||
+     s_port == LLMNR_PORT || d_port == LLMNR_PORT ||
      (ndpi_struct->cfg.dns_custom_port > 0 &&
       (s_port == (u_int16_t)ndpi_struct->cfg.dns_custom_port ||
        d_port == (u_int16_t)ndpi_struct->cfg.dns_custom_port))) {
@@ -1276,7 +1377,7 @@ bool ndpi_search_dns_tcp_udp_internal(struct ndpi_detection_module_struct *ndpi_
 		    && (metadata->l4.udp.eaq_pkt_id == 0)
 		    && (metadata->l4.udp.eaq_sequence == 0))
 		)) {
-    /* Ok, check DNS on any ports: keep going */
+    strict_geometry = 1;
   } else {
     NDPI_EXCLUDE_CORE_DISSECTOR(ndpi_struct, core);
     return(false);
@@ -1295,7 +1396,7 @@ bool ndpi_search_dns_tcp_udp_internal(struct ndpi_detection_module_struct *ndpi_
       return(false);
     }
 
-    search_dns_tcp_udp(ndpi_struct, flow, dns);
+    search_dns_tcp_udp(ndpi_struct, flow, dns, strict_geometry);
   }
 
   return(true);

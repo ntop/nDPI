@@ -262,6 +262,240 @@ int serializerUnitTest() {
 
 /* *********************************************** */
 
+/* JSON: a tiny initial buffer must not change the output */
+int serializerJsonSmallBufferUnitTest(void)
+{
+  ndpi_serializer serializer, ref;
+  u_int32_t buffer_len, ref_len;
+  char *buffer, *ref_buffer;
+
+  assert(ndpi_init_serializer_ll(&ref, ndpi_serialization_format_json, 256) != -1);
+  assert(ndpi_serialize_string_uint32(&ref, "a", 1) != -1);
+  assert(ndpi_serialize_string_string(&ref, "b", "x") != -1);
+  assert(ndpi_serialize_end_of_record(&ref) != -1);
+  ref_buffer = ndpi_serializer_get_buffer(&ref, &ref_len);
+
+  assert(ndpi_init_serializer_ll(&serializer, ndpi_serialization_format_json, 3) != -1);
+  assert(ndpi_serialize_string_uint32(&serializer, "a", 1) != -1);
+  assert(ndpi_serialize_string_string(&serializer, "b", "x") != -1);
+  assert(ndpi_serialize_end_of_record(&serializer) != -1);
+  buffer = ndpi_serializer_get_buffer(&serializer, &buffer_len);
+
+  if(buffer_len != ref_len || memcmp(buffer, ref_buffer, ref_len) != 0) {
+    printf("%s: ERROR: output with a 3 bytes initial buffer: %.*s, expected: %.*s\n",
+           __func__, (int)buffer_len, buffer, (int)ref_len, ref_buffer);
+    return -1;
+  }
+
+  ndpi_term_serializer(&serializer);
+  ndpi_term_serializer(&ref);
+
+  printf("%30s                      OK\n", __func__);
+  return 0;
+}
+
+/* *********************************************** */
+
+/* The CSV fast path of ndpi_serialize_string_string_len() used to size the
+   buffer growth request in u_int16_t: a value of exactly 65535 bytes wrapped
+   "value_len + 1" to 0, skipping the growth, and the following needed-- re-wrapped
+   it to 65535, resulting in an out-of-bounds heap write (and in a size_used
+   larger than buffer.size, corrupting every later write on the serializer). */
+int serializerCsvMaxLengthUnitTest(void)
+{
+  ndpi_serializer serializer;
+  char *value, *buffer;
+  u_int32_t buffer_len, i;
+
+  /* Default buffer is NDPI_SERIALIZER_DEFAULT_BUFFER_SIZE bytes: the values
+     below force the growth path */
+  assert(ndpi_init_serializer(&serializer, ndpi_serialization_format_csv) != -1);
+
+  value = (char*)malloc(0xFFFF + 2);
+  if(value == NULL)
+    return -1;
+
+  /* Longest value the u_int16_t API can represent: must grow the buffer and
+     copy the whole value in bounds */
+  memset(value, 'a', 0xFFFF), value[0xFFFF] = '\0';
+  if(ndpi_serialize_string_string(&serializer, "server_names", value) == -1) {
+    printf("%s: ERROR cannot serialize a 0xFFFF long value\n", __func__);
+    free(value);
+    return -1;
+  }
+
+  /* One byte longer than the API can represent: must fail instead of being
+     silently truncated to (len % 65536) */
+  value[0xFFFF] = 'a', value[0xFFFF + 1] = '\0';
+  if(ndpi_serialize_string_string(&serializer, "too_long", value) != -1) {
+    printf("%s: ERROR a 0x10000 long value must be rejected\n", __func__);
+    free(value);
+    return -1;
+  }
+  value[0xFFFF] = '\0';
+
+  /* The serializer must still be usable after the max length value */
+  if(ndpi_serialize_string_string(&serializer, "after", "ok") == -1) {
+    printf("%s: ERROR serializer unusable after the max length value\n", __func__);
+    free(value);
+    return -1;
+  }
+
+  buffer = ndpi_serializer_get_buffer(&serializer, &buffer_len);
+  if(buffer_len != 0xFFFF + 1 /* separator */ + 2 /* "ok" */) {
+    printf("%s: ERROR bad buffer len %u\n", __func__, buffer_len);
+    free(value);
+    return -1;
+  }
+
+  for(i=0; i<0xFFFF; i++) {
+    if(buffer[i] != 'a') {
+      printf("%s: ERROR bad content at offset %u\n", __func__, i);
+      free(value);
+      return -1;
+    }
+  }
+
+  if((buffer[0xFFFF] != ',') || (buffer[0xFFFF + 1] != 'o') || (buffer[0xFFFF + 2] != 'k')) {
+    printf("%s: ERROR bad fields trailer\n", __func__);
+    free(value);
+    return -1;
+  }
+
+  free(value);
+  ndpi_term_serializer(&serializer);
+
+  printf("%30s                      OK\n", __func__);
+  return 0;
+}
+
+/* *********************************************** */
+
+/* JSON: writing after ndpi_serializer_set_buffer_len(s, 0) must stay inside the buffer */
+int serializerJsonSetBufferLenUnitTest(void)
+{
+  ndpi_serialization_format fmts[] = { ndpi_serialization_format_json, ndpi_serialization_format_multiline_json };
+  ndpi_serializer serializer;
+  u_int32_t buffer_len;
+  u_int i;
+
+  for(i = 0; i < sizeof(fmts) / sizeof(fmts[0]); i++) {
+    /* Key/value write */
+    assert(ndpi_init_serializer(&serializer, fmts[i]) != -1);
+    assert(ndpi_serializer_set_buffer_len(&serializer, 0) == 0);
+    assert(ndpi_serialize_string_uint32(&serializer, "a", 1) != -1);
+    ndpi_serializer_get_buffer(&serializer, &buffer_len);
+    if(buffer_len > ndpi_serializer_get_internal_buffer_size(&serializer)) {
+      printf("%s: ERROR: bad buffer len %u after set_buffer_len(0)\n", __func__, buffer_len);
+      return -1;
+    }
+    ndpi_term_serializer(&serializer);
+  }
+
+  /* Raw record */
+  assert(ndpi_init_serializer(&serializer, ndpi_serialization_format_json) != -1);
+  assert(ndpi_serializer_set_buffer_len(&serializer, 0) == 0);
+  assert(ndpi_serialize_raw_record(&serializer, (u_char *)"{}", 2) != -1);
+  ndpi_serializer_get_buffer(&serializer, &buffer_len);
+  if(buffer_len > ndpi_serializer_get_internal_buffer_size(&serializer)) {
+    printf("%s: ERROR: bad buffer len %u after raw record\n", __func__, buffer_len);
+    return -1;
+  }
+  ndpi_term_serializer(&serializer);
+
+  /* Snapshot and rollback */
+  assert(ndpi_init_serializer(&serializer, ndpi_serialization_format_json) != -1);
+  assert(ndpi_serializer_set_buffer_len(&serializer, 0) == 0);
+  ndpi_serializer_create_snapshot(&serializer);
+  ndpi_serializer_rollback_snapshot(&serializer);
+  if(ndpi_serializer_get_buffer_len(&serializer) != 0) {
+    printf("%s: ERROR: bad buffer len after rollback\n", __func__);
+    return -1;
+  }
+  ndpi_term_serializer(&serializer);
+
+  printf("%30s                      OK\n", __func__);
+  return 0;
+}
+
+/* *********************************************** */
+
+/* ndpi_reset_serializer() must bring the serializer back to its initial state */
+int serializerResetUnitTest(void)
+{
+  ndpi_serializer serializer, fresh;
+  u_int32_t buffer_len, fresh_len;
+  char *buffer, *fresh_buffer;
+
+  /* TLV: the header is restored even if overwritten after set_buffer_len() */
+  assert(ndpi_init_serializer(&fresh, ndpi_serialization_format_tlv) != -1);
+  assert(ndpi_serialize_string_uint32(&fresh, "a", 101) != -1);
+  assert(ndpi_serialize_end_of_record(&fresh) != -1);
+  fresh_buffer = ndpi_serializer_get_buffer(&fresh, &fresh_len);
+
+  assert(ndpi_init_serializer(&serializer, ndpi_serialization_format_tlv) != -1);
+  assert(ndpi_serializer_set_buffer_len(&serializer, 0) == 0);
+  assert(ndpi_serialize_uint32_uint32(&serializer, 3, 33) != -1);
+  ndpi_reset_serializer(&serializer);
+  assert(ndpi_serialize_string_uint32(&serializer, "a", 101) != -1);
+  assert(ndpi_serialize_end_of_record(&serializer) != -1);
+  buffer = ndpi_serializer_get_buffer(&serializer, &buffer_len);
+  if(buffer_len != fresh_len || memcmp(buffer, fresh_buffer, fresh_len) != 0) {
+    printf("%s: ERROR: TLV output after reset differs from a fresh serializer\n", __func__);
+    return -1;
+  }
+  ndpi_term_serializer(&serializer);
+  ndpi_term_serializer(&fresh);
+
+  /* A snapshot taken before the reset can not be restored after it */
+  assert(ndpi_init_serializer(&serializer, ndpi_serialization_format_tlv) != -1);
+  assert(ndpi_serialize_uint32_uint32(&serializer, 1, 11) != -1);
+  ndpi_serializer_create_snapshot(&serializer);
+  assert(ndpi_serialize_uint32_uint32(&serializer, 2, 22) != -1);
+  ndpi_reset_serializer(&serializer);
+  ndpi_serializer_rollback_snapshot(&serializer);
+  buffer = ndpi_serializer_get_buffer(&serializer, &buffer_len);
+  if(buffer_len != 2) {
+    printf("%s: ERROR: rollback after reset restored a pre-reset snapshot\n", __func__);
+    return -1;
+  }
+  ndpi_term_serializer(&serializer);
+
+  /* CSV: the skip_header hint is preserved across reset */
+  assert(ndpi_init_serializer(&serializer, ndpi_serialization_format_csv) != -1);
+  ndpi_serializer_skip_header(&serializer);
+  ndpi_reset_serializer(&serializer);
+  assert(ndpi_serialize_string_uint32(&serializer, "a", 101) != -1);
+  assert(ndpi_serialize_end_of_record(&serializer) != -1);
+  buffer_len = 0;
+  ndpi_serializer_get_header(&serializer, &buffer_len);
+  if(buffer_len != 0) {
+    printf("%s: ERROR: CSV header built after reset despite skip_header\n", __func__);
+    return -1;
+  }
+  ndpi_term_serializer(&serializer);
+
+  /* CSV: without the hint, the header is built again after reset */
+  assert(ndpi_init_serializer(&serializer, ndpi_serialization_format_csv) != -1);
+  assert(ndpi_serialize_string_uint32(&serializer, "a", 101) != -1);
+  assert(ndpi_serialize_end_of_record(&serializer) != -1);
+  ndpi_reset_serializer(&serializer);
+  assert(ndpi_serialize_string_uint32(&serializer, "b", 102) != -1);
+  assert(ndpi_serialize_end_of_record(&serializer) != -1);
+  buffer_len = 0;
+  buffer = ndpi_serializer_get_header(&serializer, &buffer_len);
+  if(buffer_len != 1 || buffer[0] != 'b') {
+    printf("%s: ERROR: CSV header not rebuilt after reset\n", __func__);
+    return -1;
+  }
+  ndpi_term_serializer(&serializer);
+
+  printf("%30s                      OK\n", __func__);
+  return 0;
+}
+
+/* *********************************************** */
+
 int serializeProtoUnitTest(void)
 {
   ndpi_serializer serializer;
@@ -417,6 +651,10 @@ int main(int argc, char **argv) {
     
   /* Tests */
   if (serializerUnitTest() != 0) return -1;
+  if (serializerJsonSetBufferLenUnitTest() != 0) return -1;
+  if (serializerCsvMaxLengthUnitTest() != 0) return -1;
+  if (serializerJsonSmallBufferUnitTest() != 0) return -1;
+  if (serializerResetUnitTest() != 0) return -1;
   if (serializeProtoUnitTest() != 0) return -1;
 
   return 0;
