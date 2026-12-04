@@ -5,10 +5,16 @@
 
 ## What is nDPI ?
 
-nDPI® is an open source library for deep-packet inspection. Some dissectors are dual licensed. See the [licensing terms](README.license.md) for details. For commercial use of these dissectors, [request an evaluation or commercial license](https://www.ntop.org/ndpi-license-request/)
-.
+nDPI® is an open source library for deep-packet inspection. Some dissectors are [dual licensed](https://www.ntop.org/announcing-ndpi-dual-license-change/). See the [licensing terms](README.license.md) for details. For commercial use of these dissectors, [request an evaluation or commercial license](https://www.ntop.org/ndpi-license-request/).
 
 A generic FAQ about nDPI is available [here](https://github.com/ntop/nDPI/blob/dev/doc/FAQ.rst)
+
+### The nDPI Ecosystem
+
+In addition to the nDPI® library there are several ready-to-use components that complement it
+- [1/10/40/100 Gbit Network probes](https://www.ntop.org/products/netflow-probes/)
+- [Network Visibility](https://www.ntop.org/network-visibility-monitoring/)
+- [Application Traffic Blocking, Shaping, and Prioritization](https://www.ntop.org/products/traffic-analysis/nedge-lite/)
 
 ### How To Compile nDPI
 
