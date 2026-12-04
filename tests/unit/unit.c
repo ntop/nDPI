@@ -50,6 +50,7 @@
 
 #include "ndpi_config.h"
 #include "ndpi_api.h"
+#include "ndpi_main.h"
 #include "ndpi_define.h"
 
 #include "json.h" /* JSON-C */
@@ -451,6 +452,143 @@ int serializeProtoUnitTest(void)
 
 /* *********************************************** */
 
+static const ndpi_risk_enum risk_info_test_risks[MAX_NUM_RISK_INFOS + 1] = {
+  NDPI_TLS_SELFSIGNED_CERTIFICATE,
+  NDPI_TLS_OBSOLETE_VERSION,
+  NDPI_TLS_WEAK_CIPHER,
+  NDPI_TLS_CERTIFICATE_EXPIRED,
+  NDPI_TLS_CERTIFICATE_MISMATCH,
+  NDPI_HTTP_SUSPICIOUS_USER_AGENT,
+  NDPI_NUMERIC_IP_HOST,
+  NDPI_HTTP_SUSPICIOUS_URL,
+  NDPI_HTTP_SUSPICIOUS_HEADER
+};
+
+static int configureRiskInfoUnitTest(void) {
+  u_int i;
+
+  for(i = 0; i < sizeof(risk_info_test_risks) / sizeof(risk_info_test_risks[0]); i++) {
+    char param[64];
+
+    snprintf(param, sizeof(param), "flow_risk.%u", (unsigned)risk_info_test_risks[i]);
+    if(ndpi_set_config(ndpi_info_mod, NULL, param, "enable") != NDPI_CFG_OK)
+      return -1;
+
+    snprintf(param, sizeof(param), "flow_risk.%u.info", (unsigned)risk_info_test_risks[i]);
+    if(ndpi_set_config(ndpi_info_mod, NULL, param, "enable") != NDPI_CFG_OK)
+      return -1;
+  }
+
+  return 0;
+}
+
+static int riskInfosUnitTest(void) {
+  struct ndpi_flow_struct flow;
+  char output[256];
+  u_int i;
+
+  memset(&flow, 0, sizeof(flow));
+  if(flow.core.risk_infos != NULL || flow.core.num_risk_infos != 0 ||
+     ndpi_get_flow_risk_info(&flow, output, sizeof(output), 0) != NULL) {
+    printf("%s: ERROR: a new zero-risk flow has risk information\n", __func__);
+    return -1;
+  }
+  ndpi_free_flow_core_data(&flow.core);
+  if(flow.core.risk_infos != NULL || flow.core.num_risk_infos != 0) {
+    printf("%s: ERROR: empty-flow cleanup changed risk-info state incorrectly\n", __func__);
+    return -1;
+  }
+
+  for(i = 0; i < MAX_NUM_RISK_INFOS + 1; i++) {
+    char message[32];
+    u_int expected_count = (i < MAX_NUM_RISK_INFOS) ? i + 1 : MAX_NUM_RISK_INFOS;
+
+    snprintf(message, sizeof(message), "risk-info-%u", i);
+    ndpi_set_risk(ndpi_info_mod, &flow.core, risk_info_test_risks[i], message);
+    if(flow.core.num_risk_infos != expected_count ||
+       (expected_count != 0 && flow.core.risk_infos == NULL)) {
+      printf("%s: ERROR: allocation/count mismatch after risk %u (count=%u)\n",
+             __func__, i, flow.core.num_risk_infos);
+      ndpi_free_flow_core_data(&flow.core);
+      return -1;
+    }
+  }
+
+  for(i = 0; i < MAX_NUM_RISK_INFOS; i++) {
+    char expected[32];
+
+    snprintf(expected, sizeof(expected), "risk-info-%u", i);
+    if(flow.core.risk_infos[i].id != risk_info_test_risks[i] ||
+       flow.core.risk_infos[i].info == NULL ||
+       strcmp(flow.core.risk_infos[i].info, expected) != 0) {
+      printf("%s: ERROR: risk-info entry %u is incorrect\n", __func__, i);
+      ndpi_free_flow_core_data(&flow.core);
+      return -1;
+    }
+  }
+
+  ndpi_free_flow_data(&flow);
+  if(flow.core.risk_infos != NULL || flow.core.num_risk_infos != 0) {
+    printf("%s: ERROR: flow cleanup did not release risk info\n", __func__);
+    return -1;
+  }
+  ndpi_free_flow_data(&flow);
+
+  memset(&flow, 0, sizeof(flow));
+  ndpi_set_risk(ndpi_info_mod, &flow.core, risk_info_test_risks[0], "allowed-risk");
+  ndpi_set_risk(ndpi_info_mod, &flow.core, risk_info_test_risks[1], "masked-risk");
+  flow.core.risk_mask = (ndpi_risk)1 << risk_info_test_risks[0];
+  flow.core.host_risk_mask_evaluated = 1;
+  flow.core.ip_risk_mask_evaluated = 1;
+  ndpi_handle_risk_exceptions(ndpi_info_mod, &flow.core);
+
+  if(flow.core.num_risk_infos != 1 ||
+     flow.core.risk_infos[0].id != risk_info_test_risks[0] ||
+     ndpi_isset_risk(&flow.core, risk_info_test_risks[1])) {
+    printf("%s: ERROR: exception mask left a filtered risk detail\n", __func__);
+    ndpi_free_flow_core_data(&flow.core);
+    return -1;
+  }
+
+  ndpi_set_risk(ndpi_info_mod, &flow.core, risk_info_test_risks[1], "masked-after-exception");
+  if(flow.core.num_risk_infos != 1 ||
+     ndpi_get_flow_risk_info(&flow, output, sizeof(output), 0) == NULL ||
+     strstr(output, "masked") != NULL || strstr(output, "allowed-risk") == NULL) {
+    printf("%s: ERROR: a masked risk was stored or reported\n", __func__);
+    ndpi_free_flow_core_data(&flow.core);
+    return -1;
+  }
+
+  ndpi_unset_risk(ndpi_info_mod, &flow.core, risk_info_test_risks[0]);
+  if(flow.core.num_risk_infos != 0) {
+    printf("%s: ERROR: unset risk retained its detail\n", __func__);
+    ndpi_free_flow_core_data(&flow.core);
+    return -1;
+  }
+  ndpi_free_flow_core_data(&flow.core);
+
+  memset(&flow, 0, sizeof(flow));
+  flow.core.risk_mask = (ndpi_risk)1 << risk_info_test_risks[0];
+  flow.core.ip_risk_mask_evaluated = 1;
+  ndpi_set_risk(ndpi_info_mod, &flow.core, risk_info_test_risks[0], "ip-allowed-risk");
+  ndpi_set_risk(ndpi_info_mod, &flow.core, risk_info_test_risks[1], "ip-masked-risk");
+  if(flow.core.num_risk_infos != 1 ||
+     flow.core.risk_infos[0].id != risk_info_test_risks[0] ||
+     ndpi_isset_risk(&flow.core, risk_info_test_risks[1]) ||
+     ndpi_get_flow_risk_info(&flow, output, sizeof(output), 0) == NULL ||
+     strstr(output, "ip-masked") != NULL || strstr(output, "ip-allowed-risk") == NULL) {
+    printf("%s: ERROR: IP exception mask retained a filtered risk/detail\n", __func__);
+    ndpi_free_flow_core_data(&flow.core);
+    return -1;
+  }
+  ndpi_free_flow_data(&flow);
+
+  printf("%30s                      OK\n", __func__);
+  return 0;
+}
+
+/* *********************************************** */
+
 int main(int argc, char **argv) {
 #ifndef WIN32
   int c;
@@ -467,6 +605,11 @@ int main(int argc, char **argv) {
 
   if (ndpi_info_mod == NULL)
     return -1;
+
+  if(configureRiskInfoUnitTest() != 0) {
+    printf("Unable to configure flow-risk info unit test\n");
+    return -1;
+  }
 
   if(ndpi_finalize_initialization(ndpi_info_mod) != 0)
     return -1;
@@ -495,6 +638,7 @@ int main(int argc, char **argv) {
   if (serializerUnitTest() != 0) return -1;
   if (serializerResetUnitTest() != 0) return -1;
   if (serializeProtoUnitTest() != 0) return -1;
+  if (riskInfosUnitTest() != 0) return -1;
 
   return 0;
 }

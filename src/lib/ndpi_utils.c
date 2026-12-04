@@ -3656,9 +3656,40 @@ int is_flowrisk_info_enabled(struct ndpi_detection_module_struct *ndpi_str, ndpi
 
 /* ********************************************************************************* */
 
+static void ndpi_remove_masked_risk_infos(struct ndpi_flow_core_struct *core) {
+  u_int i = 0, j;
+
+  if(core->risk_infos == NULL) {
+    core->num_risk_infos = 0;
+    return;
+  }
+
+  while(i < core->num_risk_infos) {
+    ndpi_risk_enum risk_id = core->risk_infos[i].id;
+    ndpi_risk risk_bit = (risk_id < NDPI_MAX_RISK) ? ((ndpi_risk)1 << risk_id) : 0;
+
+    if((core->risk & risk_bit) != 0) {
+      i++;
+      continue;
+    }
+
+    ndpi_free(core->risk_infos[i].info);
+    for(j = i + 1; j < core->num_risk_infos; j++)
+      core->risk_infos[j - 1] = core->risk_infos[j];
+    core->num_risk_infos--;
+    core->risk_infos[core->num_risk_infos].id = NDPI_NO_RISK;
+    core->risk_infos[core->num_risk_infos].info = NULL;
+  }
+}
+
+/* ********************************************************************************* */
+
 void ndpi_handle_risk_exceptions(struct ndpi_detection_module_struct *ndpi_str,
 				 struct ndpi_flow_core_struct *core) {
-  if(core->risk == 0) return; /* Nothing to do */
+  if(core->risk == 0) {
+    ndpi_remove_masked_risk_infos(core);
+    return; /* Nothing to do */
+  }
 
   if((!core->host_risk_mask_evaluated) && (!core->ip_risk_mask_evaluated))
     core->risk_mask = (u_int64_t)-1; /* No mask */
@@ -3669,25 +3700,6 @@ void ndpi_handle_risk_exceptions(struct ndpi_detection_module_struct *ndpi_str,
     if(host && (host[0] != '\0')) {
       /* Check host exception */
       ndpi_check_hostname_risk_exception(ndpi_str, core, host);
-
-      if(core->risk_mask == 0) {
-	u_int i;
-
-	/*
-	  Might be that the exception applied when some risks
-	  were already triggered: we need to clean them up
-	*/
-	for(i=0; i<core->num_risk_infos; i++) {
-	  if(core->risk_infos[i].info != NULL) {
-	    ndpi_free(core->risk_infos[i].info);
-	    core->risk_infos[i].info = NULL;
-	  }
-
-	  core->risk_infos[i].id = NDPI_NO_RISK;
-	}
-
-	core->num_risk_infos = 0;
-      }
 
       /* Used to avoid double checks (e.g. in DNS req/rsp) */
       core->host_risk_mask_evaluated = 1;
@@ -3707,6 +3719,7 @@ void ndpi_handle_risk_exceptions(struct ndpi_detection_module_struct *ndpi_str,
   }
 
   core->risk &= core->risk_mask;
+  ndpi_remove_masked_risk_infos(core);
 }
 
 /* ******************************************************************** */
@@ -3724,7 +3737,7 @@ void ndpi_set_risk(struct ndpi_detection_module_struct *ndpi_str,
     ndpi_risk v = 1ull << r;
 
     /* In case there is an exception set, take it into account */
-    if(core->host_risk_mask_evaluated)
+    if(core->host_risk_mask_evaluated || core->ip_risk_mask_evaluated)
       v &= core->risk_mask;
 
     // NDPI_SET_BIT(core->risk, (u_int32_t)r);
@@ -3733,7 +3746,7 @@ void ndpi_set_risk(struct ndpi_detection_module_struct *ndpi_str,
     /* Will be handled by ndpi_reconcile_protocols() */
     // ndpi_handle_risk_exceptions(ndpi_str, flow);
 
-    if(core->risk != 0 /* check if it has been masked */) {
+    if(v != 0 /* this risk survived any evaluated exception mask */) {
       if(is_flowrisk_info_enabled(ndpi_str, r) &&
          risk_message != NULL) {
 	if(core->num_risk_infos < MAX_NUM_RISK_INFOS) {
@@ -3756,26 +3769,33 @@ void ndpi_set_risk(struct ndpi_detection_module_struct *ndpi_str,
   } else if(is_flowrisk_info_enabled(ndpi_str, r) && risk_message) {
     u_int8_t i;
 
-    for(i = 0; i < core->num_risk_infos; i++)
-      if(core->risk_infos[i].id == r) {
-	if((core->risk_infos[i].info != NULL)
-	   && (r != NDPI_SUSPICIOUS_ENTROPY /* Entropy changes when recomputed, so let's keep only one message */)
-	   /* Messages are different */
-	   && strcmp(core->risk_infos[i].info, risk_message)
-	   && (strstr(core->risk_infos[i].info, risk_message) == NULL)
-	   ) {
-	  char buf[1024];
+    if(core->risk_infos == NULL)
+      core->num_risk_infos = 0;
+    else {
+      for(i = 0; i < core->num_risk_infos; i++)
+	if(core->risk_infos[i].id == r) {
+	  if((core->risk_infos[i].info != NULL)
+	     && (r != NDPI_SUSPICIOUS_ENTROPY /* Entropy changes when recomputed, so let's keep only one message */)
+	     /* Messages are different */
+	     && strcmp(core->risk_infos[i].info, risk_message)
+	     && (strstr(core->risk_infos[i].info, risk_message) == NULL)
+	     ) {
+	    char buf[1024];
+	    char *new_info;
 
-	  /* Concatenate risks info */
-	  snprintf(buf, sizeof(buf), "%s;%s",
-		   core->risk_infos[i].info, risk_message);
+	    /* Concatenate risks info without losing the current message on OOM. */
+	    snprintf(buf, sizeof(buf), "%s;%s",
+		     core->risk_infos[i].info, risk_message);
+	    new_info = ndpi_strdup(buf);
+	    if(new_info != NULL) {
+	      ndpi_free(core->risk_infos[i].info);
+	      core->risk_infos[i].info = new_info;
+	    }
+	  }
 
-	  ndpi_free(core->risk_infos[i].info);
-	  core->risk_infos[i].info = ndpi_strdup(buf);
+	  return;
 	}
-
-        return;
-      }
+    }
 
     /* Risk already set without any details, but now we have a specific risk_message
        that we want to save.
@@ -3803,27 +3823,30 @@ void ndpi_set_risk(struct ndpi_detection_module_struct *ndpi_str,
 
 void ndpi_unset_risk(struct ndpi_detection_module_struct *ndpi_str,
                      struct ndpi_flow_core_struct *core, ndpi_risk_enum r) {
+  (void)ndpi_str;
+
   if(ndpi_isset_risk(core, r)) {
     u_int8_t i, j;
     ndpi_risk v = 1ull << r;
 
     core->risk &= ~v;
 
-    if(!is_flowrisk_info_enabled(ndpi_str, r))
-      return;
+    if(core->risk_infos == NULL)
+      core->num_risk_infos = 0;
+    else {
+      i = 0;
+      while(i < core->num_risk_infos) {
+	if(core->risk_infos[i].id != r) {
+	  i++;
+	  continue;
+	}
 
-    for(i = 0; i < core->num_risk_infos; i++) {
-      if(core->risk_infos[i].id == r) {
-        core->risk_infos[i].id = 0;
-        if(core->risk_infos[i].info) {
-          ndpi_free(core->risk_infos[i].info);
-          core->risk_infos[i].info = NULL;
-        }
-        for(j = i + 1; j < core->num_risk_infos; j++) {
-          core->risk_infos[j - 1].id = core->risk_infos[j].id;
-          core->risk_infos[j - 1].info = core->risk_infos[j].info;
-        }
-        core->num_risk_infos--;
+	ndpi_free(core->risk_infos[i].info);
+	for(j = i + 1; j < core->num_risk_infos; j++)
+	  core->risk_infos[j - 1] = core->risk_infos[j];
+	core->num_risk_infos--;
+	core->risk_infos[core->num_risk_infos].id = NDPI_NO_RISK;
+	core->risk_infos[core->num_risk_infos].info = NULL;
       }
     }
   }
@@ -4269,7 +4292,8 @@ char* ndpi_get_flow_risk_info(struct ndpi_flow_struct *flow,
 
   if((out == NULL)
      || (flow == NULL)
-     || (flow->core.num_risk_infos == 0))
+     || (flow->core.num_risk_infos == 0)
+     || (flow->core.risk_infos == NULL))
     return(NULL);
 
   /* Ordered list of flow risk infos */

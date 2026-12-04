@@ -1818,14 +1818,23 @@ struct ndpi_flow_metadata_struct {
     struct ndpi_flow_udp_struct udp;
   } l4;
 
-  /*
-   * Keep common scalar metadata before protocol-specific blocks. This
-   * ordering reduces alignment and tail padding on the supported ABIs; the
-   * layout is measured by tests/performance/flow_layout.c.
-   */
-  u_int8_t flow_multimedia_types;
   /* Some protocols calculate the entropy. */
   float entropy;
+  u_int8_t flow_multimedia_types;
+
+  /* Small protocol fields fill alignment space before pointer metadata. */
+  /* NDPI_PROTOCOL_BITTORRENT */
+  u_int8_t bittorrent_stage; // can be 0 - 255
+  u_int8_t bt_check_performed : 1;
+  /* NDPI_PROTOCOL_OOKLA */
+  u_int8_t ookla_stage : 1;
+  /* NDPI_PROTOCOL_TEAMVIEWER */
+  u_int8_t teamviewer_stage : 3;
+  /* NDPI_PROTOCOL_RTCP */
+  u_int8_t rtcp_stage : 2;
+  /* NDPI_PROTOCOL_TINC */
+  u_int8_t tinc_state;
+
   struct {
     char *client_fingerprint, *server_fingerprint;
   } ndpi;
@@ -2046,6 +2055,12 @@ struct ndpi_flow_metadata_struct {
     struct ndpi_smb_metadata smb;
   } protos;
   struct {
+    NDPIProtocolPluginEntryPoint *plugin;
+    void *plugin_data;
+  } custom;
+  /* **Packet** metadata for flows where monitoring is enabled. It is reset after each packet! */
+  struct ndpi_metadata_monitoring *monit;
+  struct {
     /* NDPI_PROTOCOL_OPENVPN */
     u_int8_t ovpn_session_id[2][8];
     u_int8_t ovpn_alg_standard_state:2, ovpn_alg_heur_opcode_state:2, ovpn_heur_opcode__codes_num:4;
@@ -2054,12 +2069,6 @@ struct ndpi_flow_metadata_struct {
     u_int8_t ovpn_heur_opcode__resets[2];
     u_int16_t ovpn_heur_opcode__missing_bytes[2];
   } openvpn;
-  struct {
-    NDPIProtocolPluginEntryPoint *plugin;
-    void *plugin_data;
-  } custom;
-  /* **Packet** metadata for flows where monitoring is enabled. It is reset after each packet! */
-  struct ndpi_metadata_monitoring *monit;
   struct {
     u_int8_t maybe_dtls:1, rtcp_seen:1, is_turn : 1, is_client_controlling:1, recursion_depth : 3, pad : 1;
     ndpi_address_port mapped_address, peer_address, relayed_address, response_origin, other_address;
@@ -2077,21 +2086,6 @@ struct ndpi_flow_metadata_struct {
     u_int16_t rtp_seq[2];
   } rtp;
 
-  /* NDPI_PROTOCOL_BITTORRENT */
-  u_int8_t bittorrent_stage; // can be 0 - 255
-  u_int8_t bt_check_performed : 1;
-
-  /* NDPI_PROTOCOL_OOKLA */
-  u_int8_t ookla_stage : 1;
-
-  /* NDPI_PROTOCOL_TEAMVIEWER */
-  u_int8_t teamviewer_stage : 3;
-
-  /* NDPI_PROTOCOL_TINC */
-  u_int8_t tinc_state;
-
-   /* NDPI_PROTOCOL_RTCP */
-   u_int8_t rtcp_stage:2;
 };
 
 struct ndpi_flow_struct {
