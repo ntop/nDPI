@@ -362,6 +362,7 @@ typedef struct ndpi_flow_info {
 
   void *src_id, *dst_id;
   char *tcp_fingerprint, *ndpi_client_fingerprint, *ndpi_server_fingerprint;
+  char tlsf_client[36], tlsf_server[9], tlsf_cs[9]; /* TLSF-C, TLSF-S, TLSF-CS */
   u_int16_t tcp_mss;     /* Exported next to tcp_fingerprint */
   u_int8_t tcp_fastopen; /* 0 = none, 1 = cookie request, 2 = cookie */
   struct ndpi_entropy *entropy;

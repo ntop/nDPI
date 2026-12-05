@@ -161,18 +161,15 @@ int load_tcp_fingerprint_file_fd(struct ndpi_detection_module_struct *ndpi_str, 
 
 /* **************************************** */
 
-static char* ndpi_compute_tls_blocks_flow_fingerprint(struct ndpi_flow_struct *flow,
-						      char *fp_buf, u_int fp_buf_len) {
+/* Writes "type=len,type=len,..." for the first max_blocks TLS blocks. Returns the length. */
+static u_int16_t ndpi_tls_blocks_string(struct ndpi_flow_struct *flow, u_int16_t max_blocks,
+					char *fp_buf, u_int fp_buf_len) {
   u_int16_t i, idx = 0;
   int ret;
-  u_int8_t sha_hash[NDPI_SHA256_BLOCK_SIZE];
-
-  if((flow->core.l4_proto != IPPROTO_TCP) || (flow->metadata.l4.tcp.tls.num_tls_blocks == 0))
-    return("");
 
   fp_buf[0] = '\0'; /* Not really necessary, but just to be sure */
 
-  for(i=0; i< flow->metadata.l4.tcp.tls.num_tls_blocks; i++) {
+  for(i=0; i<max_blocks; i++) {
     u_int avail;
 
     if(idx >= fp_buf_len - 1)
@@ -198,6 +195,21 @@ static char* ndpi_compute_tls_blocks_flow_fingerprint(struct ndpi_flow_struct *f
 
     idx += ret;
   } /* for */
+
+  return(idx);
+}
+
+/* **************************************** */
+
+static char* ndpi_compute_tls_blocks_flow_fingerprint(struct ndpi_flow_struct *flow,
+						      char *fp_buf, u_int fp_buf_len) {
+  u_int16_t idx;
+  u_int8_t sha_hash[NDPI_SHA256_BLOCK_SIZE];
+
+  if((flow->core.l4_proto != IPPROTO_TCP) || (flow->metadata.l4.tcp.tls.num_tls_blocks == 0))
+    return("");
+
+  idx = ndpi_tls_blocks_string(flow, flow->metadata.l4.tcp.tls.num_tls_blocks, fp_buf, fp_buf_len);
 
 #if 0
   fprintf(stderr, "#### [sport=%u] %s\n", ntohs(flow->core.c_port), fp_buf);
@@ -359,4 +371,192 @@ char* ndpi_compute_ndpi_flow_fingerprint(struct ndpi_detection_module_struct *nd
   }
 
   return(flow->metadata.ndpi.client_fingerprint);
+}
+
+/* **************************************** */
+
+/*
+  TLSF-C, TLSF-S and TLSF-CS: see TLSF/README.md, TLSF/TLSF-CS.md and TLSF/FLOW.md
+  (https://github.com/ntop/fingerprint). All hashes are MurmurHash3_x86_32, seed 0.
+*/
+
+#define TLSF_G_CIPHER   0x01
+#define TLSF_G_EXT      0x02
+#define TLSF_G_GROUPS   0x04
+#define TLSF_G_SIGALGS  0x08
+#define TLSF_G_VERSIONS 0x10
+#define TLSF_BUF_LEN    640 /* >= 2 * (4 lists * MAX_NUM_JA) + separators + flags */
+#define TLSF_SEP        0x0000
+#define TLSF_N_BLOCKS   8
+
+/* Extension tier (registry v6, TLSF/README.md Appendix B): E, A, P, or L (default) */
+static char tlsf_tier(u_int16_t t) {
+  switch(t) {
+  case 0x0000: case 0x0015: case 0x0023: case 0x0029: case 0x002A: case 0x002C:
+  case 0x002D: case 0xFE0D: case 0xFFCE: case 0x754F: case 0x7550:
+    return('E');
+  case 0x0001: case 0x0005: case 0x000E: case 0x0010: case 0x0011: case 0x0012:
+  case 0x002F: case 0x0031: case 0x3374: case 0x4469: case 0x44CD:
+    return('A');
+  case 0x000A: case 0x000D: case 0x002B: case 0x0033:
+    return('P');
+  default:
+    return('L');
+  }
+}
+
+/* ****************************************** */
+
+static int tlsf_cmp_u16(const void *a, const void *b) {
+  u_int16_t x = *(const u_int16_t*)a, y = *(const u_int16_t*)b;
+
+  return((x > y) - (x < y));
+}
+
+static void tlsf_put16(u_int8_t *b, u_int *n, u_int16_t v) {
+  b[(*n)++] = v >> 8;
+  b[(*n)++] = v & 0xFF;
+}
+
+/* The values in wire order, without GREASE */
+static void tlsf_put_list(u_int8_t *b, u_int *n, const u_int16_t *v, u_int16_t num) {
+  u_int16_t i;
+
+  for(i=0; (i<num) && (i<MAX_NUM_JA); i++)
+    if(!ndpi_is_grease_value(v[i]))
+      tlsf_put16(b, n, v[i]);
+}
+
+/* The extension types of one tier, sorted, without GREASE */
+static void tlsf_put_types(u_int8_t *b, u_int *n, const u_int16_t *types, u_int16_t num, char tier) {
+  u_int16_t i, k = 0, tmp[MAX_NUM_JA];
+
+  for(i=0; (i<num) && (i<MAX_NUM_JA); i++)
+    if(!ndpi_is_grease_value(types[i]) && (tlsf_tier(types[i]) == tier))
+      tmp[k++] = types[i];
+
+  qsort(tmp, k, sizeof(tmp[0]), tlsf_cmp_u16);
+  tlsf_put_list(b, n, tmp, k);
+}
+
+static u_int8_t tlsf_has_grease(const u_int16_t *v, u_int16_t num, u_int8_t flag) {
+  u_int16_t i;
+
+  for(i=0; (i<num) && (i<MAX_NUM_JA); i++)
+    if(ndpi_is_grease_value(v[i]))
+      return(flag);
+
+  return(0);
+}
+
+static u_int32_t tlsf_hash(const u_int8_t *b, u_int n) {
+  return(ndpi_murmur_hash_seed((const char*)b, n, 0 /* not the default seed of ndpi_murmur_hash() */));
+}
+
+/* ****************************************** */
+
+/* TLSF-C: "lib_ext-lib_algs-policy-app_props", 8 hex digits each (out_len >= 36) */
+void ndpi_compute_tlsf_client(const ndpi_tls_client_info *c, char *out, u_int out_len) {
+  u_int8_t b[TLSF_BUF_LEN], g;
+  u_int n;
+  u_int32_t lib_ext, lib_algs, policy, app_props;
+  u_int8_t has_sni = 0;
+  u_int16_t i;
+
+  g = c->grease_flags /* GREASE already removed while parsing */
+    | tlsf_has_grease(c->cipher, c->num_ciphers, TLSF_G_CIPHER)
+    | tlsf_has_grease(c->tls_extension, c->num_tls_extensions, TLSF_G_EXT)
+    | tlsf_has_grease(c->supported_group, c->num_supported_groups, TLSF_G_GROUPS)
+    | tlsf_has_grease(c->signature_algorithm, c->num_signature_algorithms, TLSF_G_SIGALGS)
+    | tlsf_has_grease(c->supported_version, c->num_supported_versions, TLSF_G_VERSIONS);
+
+  for(i=0; (i<c->num_tls_extensions) && (i<MAX_NUM_JA); i++)
+    if(c->tls_extension[i] == 0x0000 /* server_name */)
+      has_sni = 0xFF;
+
+  n = 0, tlsf_put_types(b, &n, c->tls_extension, c->num_tls_extensions, 'L');
+  lib_ext = tlsf_hash(b, n);
+
+  n = 0;
+  tlsf_put_list(b, &n, c->supported_group, c->num_supported_groups);
+  tlsf_put16(b, &n, TLSF_SEP);
+  tlsf_put_list(b, &n, c->signature_algorithm, c->num_signature_algorithms);
+  b[n++] = g;
+  lib_algs = tlsf_hash(b, n);
+
+  n = 0;
+  tlsf_put_list(b, &n, c->cipher, c->num_ciphers);
+  tlsf_put16(b, &n, TLSF_SEP);
+  tlsf_put_list(b, &n, c->supported_version, c->num_supported_versions);
+  tlsf_put16(b, &n, TLSF_SEP);
+  tlsf_put_types(b, &n, c->tls_extension, c->num_tls_extensions, 'P');
+  policy = tlsf_hash(b, n);
+
+  n = 0;
+  b[n++] = has_sni;
+  tlsf_put_types(b, &n, c->tls_extension, c->num_tls_extensions, 'A');
+  app_props = tlsf_hash(b, n);
+
+  ndpi_snprintf(out, out_len, "%08x-%08x-%08x-%08x", lib_ext, lib_algs, policy, app_props);
+}
+
+/* ****************************************** */
+
+/* TLSF-S: 8 hex digits (out_len >= 9) */
+void ndpi_compute_tlsf_server(const ndpi_tls_server_info *s, char *out, u_int out_len) {
+  u_int8_t b[TLSF_BUF_LEN];
+  u_int n = 0, alpn_len = strnlen(s->alpn, sizeof(s->alpn));
+  u_int16_t i, k = 0, tmp[MAX_NUM_JA];
+
+  /* supported_versions if present, else legacy_version */
+  tlsf_put16(b, &n, s->tls_supported_version ? s->tls_supported_version : s->tls_handshake_version);
+  tlsf_put16(b, &n, (s->num_ciphers > 0) ? s->cipher[0] : 0);
+
+  /* The ALPN has its 1-byte length in front; nothing if the extension is missing */
+  if((alpn_len > 0) && (alpn_len < 256)) {
+    b[n++] = alpn_len;
+    memcpy(&b[n], s->alpn, alpn_len), n += alpn_len;
+  }
+
+  /* Selected key_share group, if any */
+  if(s->num_key_share_groups > 0)
+    tlsf_put16(b, &n, s->key_share_group[0]);
+
+  for(i=0; (i<s->num_tls_extensions) && (i<MAX_NUM_JA); i++)
+    tmp[k++] = s->tls_extension[i];
+
+  qsort(tmp, k, sizeof(tmp[0]), tlsf_cmp_u16);
+  for(i=0; i<k; i++)
+    tlsf_put16(b, &n, tmp[i]);
+
+  ndpi_snprintf(out, out_len, "%08x", tlsf_hash(b, n));
+}
+
+/* ****************************************** */
+
+/*
+  TLSF-CS (the flow_hash of TLSF/FLOW.md): hash of the string of the first TLSF_N_BLOCKS TLS blocks
+  of both directions. It needs --cfg=tls,max_num_blocks_to_analyze,8 and, to be comparable with the
+  specification, --cfg=tls,metadata.ndpifp_ignore_sni_tls_extn,1 and
+  --cfg=tls,metadata.ja_ignore_ephemeral_tls_extn,1. Computed once.
+*/
+void ndpi_compute_tlsf_cs(struct ndpi_detection_module_struct *ndpi_str,
+			  struct ndpi_flow_struct *flow) {
+  char buf[256];
+  u_int16_t n;
+
+  if(!ndpi_str->cfg.tlsf_fingerprint_enabled
+     || (flow->metadata.ndpi.tlsf_cs[0] != '\0')
+     || (flow->metadata.ndpi.tlsf_client[0] == '\0') /* No TLSF-C: no TLSF-CS */
+     || (flow->core.l4_proto != IPPROTO_TCP)
+     || (flow->metadata.l4.tcp.tls.tls_blocks == NULL)
+     || (flow->metadata.l4.tcp.tls.num_tls_blocks == 0))
+    return;
+
+  n = ndpi_tls_blocks_string(flow, ndpi_min(flow->metadata.l4.tcp.tls.num_tls_blocks, TLSF_N_BLOCKS),
+			     buf, sizeof(buf));
+
+  if(n > 0)
+    ndpi_snprintf(flow->metadata.ndpi.tlsf_cs, sizeof(flow->metadata.ndpi.tlsf_cs),
+		  "%08x", tlsf_hash((u_int8_t*)buf, n));
 }

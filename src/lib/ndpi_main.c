@@ -9738,6 +9738,8 @@ static void internal_giveup(struct ndpi_detection_module_struct *ndpi_struct,
     ndpi_compute_ndpi_flow_fingerprint(ndpi_struct, flow);
   }
 
+  ndpi_compute_tlsf_cs(ndpi_struct, flow);
+
   if(flow->core.detected_protocol_stack[0] != NDPI_PROTOCOL_UNKNOWN) {
     check_proto_on_non_std_port_risk(ndpi_struct, flow);
   }

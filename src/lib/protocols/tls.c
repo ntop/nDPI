@@ -3031,6 +3031,12 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 	 && !flow->metadata.protos.tls_quic.hello_retry_request)
 	ndpi_compute_tls_server_fingerprint(flow, is_dtls, quic_version, s);
 
+      if(ndpi_struct->cfg.tlsf_fingerprint_enabled
+	 && !is_dtls
+	 && (flow->metadata.ndpi.tlsf_server[0] == '\0')
+	 && !flow->metadata.protos.tls_quic.hello_retry_request)
+	ndpi_compute_tlsf_server(s, flow->metadata.ndpi.tlsf_server, sizeof(flow->metadata.ndpi.tlsf_server));
+
       if(ndpi_struct->cfg.tls_ja3s_fingerprint_enabled) {
          u_int16_t ja_str_len;
          char ja_str[JA_STR_LEN];
@@ -3196,6 +3202,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 #endif
 
 	    this_is_not_safari = 1; /* NOTE: BugSur and up have grease support */
+	    ja.client.grease_flags |= 0x01;
 	  }
 
 	  i += 2;
@@ -3313,7 +3320,8 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 		  printf("Client TLS Invalid extensions %u\n", ja.client.num_tls_extensions);
 #endif
 		}
-	      }
+	      } else
+		ja.client.grease_flags |= 0x02;
 
 	      if(extension_id == 0 /* server name */) {
 		u_int16_t len;
@@ -3453,7 +3461,8 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 			printf("Client TLS Invalid num group %u\n", ja.client.num_supported_groups);
 #endif
 		      }
-		    }
+		    } else
+		      ja.client.grease_flags |= 0x04;
 		  }
 		} else {
 		  invalid_ja = 1;
@@ -3889,6 +3898,10 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 	      /* Compute JA4 client */
 
 compute_ja4c:
+	      /* Before ndpi_compute_ja4(), that sorts the ciphers and the groups in place */
+	      if(ndpi_struct->cfg.tlsf_fingerprint_enabled && !is_dtls && (flow->metadata.ndpi.tlsf_client[0] == '\0'))
+		ndpi_compute_tlsf_client(&ja.client, flow->metadata.ndpi.tlsf_client, sizeof(flow->metadata.ndpi.tlsf_client));
+
 	      if(ndpi_struct->cfg.tls_ja4c_fingerprint_enabled) {
 	        ndpi_compute_ja4(ndpi_struct, flow, quic_version, &ja);
 		tls_match_ja4(ndpi_struct, flow);

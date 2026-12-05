@@ -2365,6 +2365,19 @@ int ndpi_flow2json(struct ndpi_detection_module_struct *ndpi_struct,
     ndpi_serialize_end_of_block(serializer);
   }
 
+  if(flow->metadata.ndpi.tlsf_client[0] != '\0') {
+    ndpi_serialize_start_of_block(serializer, "tlsf");
+    ndpi_serialize_string_string(serializer, "client", flow->metadata.ndpi.tlsf_client);
+
+    if(flow->metadata.ndpi.tlsf_server[0] != '\0')
+      ndpi_serialize_string_string(serializer, "server", flow->metadata.ndpi.tlsf_server);
+
+    if(flow->metadata.ndpi.tlsf_cs[0] != '\0')
+      ndpi_serialize_string_string(serializer, "cs", flow->metadata.ndpi.tlsf_cs);
+
+    ndpi_serialize_end_of_block(serializer);
+  }
+
   ndpi_serialize_string_string(serializer, "proto",
 			       ndpi_get_ip_proto_name(l4_protocol,
 						      l4_proto_name, sizeof(l4_proto_name)));

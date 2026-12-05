@@ -1655,6 +1655,7 @@ typedef struct {
   u_int16_t num_key_share_groups, key_share_group[MAX_NUM_JA];
   char signature_algorithms_str[MAX_JA_STRLEN], alpn[MAX_JA_STRLEN];
   char alpn_original_last;  /* Store original last character before null terminator */
+  u_int8_t grease_flags;    /* TLSF-C: 0x01 ciphers, 0x02 extensions, 0x04 groups had GREASE (removed above) */
 } ndpi_tls_client_info;
 
 typedef struct {
@@ -1874,6 +1875,7 @@ struct ndpi_flow_metadata_struct {
 
   struct {
     char *client_fingerprint, *server_fingerprint;
+    char tlsf_client[36], tlsf_server[9], tlsf_cs[9]; /* TLSF-C, TLSF-S, TLSF-CS (empty if not computed) */
   } ndpi;
 
   /*

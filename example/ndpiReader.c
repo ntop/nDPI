@@ -2662,6 +2662,10 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
     if(flow->ndpi_server_fingerprint)
       fprintf(out, "[nDPI Srv Fingerprint: %s]", flow->ndpi_server_fingerprint);
 
+    if(flow->tlsf_client[0] != '\0') fprintf(out, "[TLSF-C: %s]", flow->tlsf_client);
+    if(flow->tlsf_server[0] != '\0') fprintf(out, "[TLSF-S: %s]", flow->tlsf_server);
+    if(flow->tlsf_cs[0] != '\0')     fprintf(out, "[TLSF-CS: %s]", flow->tlsf_cs);
+
     if(flow->tcp_fingerprint) {
       fprintf(out, "[TCP Fingerprint: %s][MSS: %u]", flow->tcp_fingerprint, flow->tcp_mss);
 

@@ -1729,6 +1729,10 @@ void process_ndpi_collected_info(struct ndpi_workflow * workflow, struct ndpi_fl
     ndpi_snprintf(flow->ssh_tls.tlsfp_client, sizeof(flow->ssh_tls.tlsfp_client), "%s",
 	     flow->ndpi_flow->metadata.protos.tls_quic.tlsfp_client);
 
+    memcpy(flow->tlsf_client, flow->ndpi_flow->metadata.ndpi.tlsf_client, sizeof(flow->tlsf_client));
+    memcpy(flow->tlsf_server, flow->ndpi_flow->metadata.ndpi.tlsf_server, sizeof(flow->tlsf_server));
+    memcpy(flow->tlsf_cs, flow->ndpi_flow->metadata.ndpi.tlsf_cs, sizeof(flow->tlsf_cs));
+
     if(flow->ndpi_flow->metadata.ndpi.client_fingerprint)
       flow->ndpi_client_fingerprint = ndpi_strdup(flow->ndpi_flow->metadata.ndpi.client_fingerprint);
 
