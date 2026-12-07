@@ -1969,6 +1969,12 @@ struct ndpi_flow_metadata_struct {
       char *negotiated_hostkey_alg;
       char *negotiated_cipher_c2s, *negotiated_cipher_s2c;
       char *negotiated_mac_c2s,    *negotiated_mac_s2c;
+      /* KEXINIT split in multiple TCP segments (e.g. OpenSSH clients): reassembly buffer */
+      /* Server ciphers received before the client ones: negotiated when the client KEXINIT arrives */
+      char *server_cipher_c2s, *server_cipher_s2c;
+      u_int8_t *kexinit_buf;
+      u_int16_t kexinit_len, kexinit_expected;
+      u_int8_t kexinit_dir;
     } ssh;
 
     struct {

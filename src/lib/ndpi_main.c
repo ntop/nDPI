@@ -7970,6 +7970,20 @@ void ndpi_free_flow_data_protos(struct ndpi_flow_struct* flow) {
 	flow->metadata.protos.ssh.client_mac_s2c = NULL;
       }
 
+      if(flow->metadata.protos.ssh.server_cipher_c2s) {
+	ndpi_free(flow->metadata.protos.ssh.server_cipher_c2s);
+	flow->metadata.protos.ssh.server_cipher_c2s = NULL;
+      }
+      if(flow->metadata.protos.ssh.server_cipher_s2c) {
+	ndpi_free(flow->metadata.protos.ssh.server_cipher_s2c);
+	flow->metadata.protos.ssh.server_cipher_s2c = NULL;
+      }
+
+      if(flow->metadata.protos.ssh.kexinit_buf) {
+	ndpi_free(flow->metadata.protos.ssh.kexinit_buf);
+	flow->metadata.protos.ssh.kexinit_buf = NULL;
+      }
+
       if(flow->metadata.protos.ssh.negotiated_hostkey_alg) {
 	ndpi_free(flow->metadata.protos.ssh.negotiated_hostkey_alg);
 	flow->metadata.protos.ssh.negotiated_hostkey_alg = NULL;

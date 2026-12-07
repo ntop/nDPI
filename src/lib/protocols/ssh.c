@@ -397,6 +397,11 @@ static u_int16_t concat_hash_string(struct ndpi_detection_module_struct *ndpi_st
         strncpy(tmp, (const char*)&packet->payload[offset], len);
         tmp[len] = '\0';
         flow->metadata.protos.ssh.client_cipher_c2s = tmp;
+
+        /* The server KEXINIT was received first */
+        if(flow->metadata.protos.ssh.server_cipher_c2s && !flow->metadata.protos.ssh.negotiated_cipher_c2s)
+          flow->metadata.protos.ssh.negotiated_cipher_c2s =
+            ssh_negotiate_algorithm(tmp, flow->metadata.protos.ssh.server_cipher_c2s);
       }
     }
   } else if(ndpi_struct->cfg.ssh_hassh_data_enabled && len > 0 &&
@@ -408,7 +413,12 @@ static u_int16_t concat_hash_string(struct ndpi_detection_module_struct *ndpi_st
       if(flow->metadata.protos.ssh.client_cipher_c2s && !flow->metadata.protos.ssh.negotiated_cipher_c2s)
         flow->metadata.protos.ssh.negotiated_cipher_c2s =
           ssh_negotiate_algorithm(flow->metadata.protos.ssh.client_cipher_c2s, tmp);
-      ndpi_free(tmp);
+
+      /* The list of the server is kept: the client KEXINIT can be received later */
+      if(!flow->metadata.protos.ssh.server_cipher_c2s)
+        flow->metadata.protos.ssh.server_cipher_c2s = tmp;
+      else
+        ndpi_free(tmp);
     }
   }
 
@@ -443,6 +453,16 @@ static u_int16_t concat_hash_string(struct ndpi_detection_module_struct *ndpi_st
         ndpi_free(tmp);
       }
     }
+
+    /* The list of the server is kept: the client KEXINIT can be received later */
+    if(ndpi_struct->cfg.ssh_hassh_data_enabled && len > 0 && !flow->metadata.protos.ssh.server_cipher_s2c) {
+      char *tmp = (char*)ndpi_malloc(len + 1);
+      if(tmp) {
+        strncpy(tmp, (const char*)&packet->payload[offset], len);
+        tmp[len] = '\0';
+        flow->metadata.protos.ssh.server_cipher_s2c = tmp;
+      }
+    }
   } else if(ndpi_struct->cfg.ssh_hassh_data_enabled && len > 0 &&
             offset + len <= packet->payload_packet_len) {
     if(!flow->metadata.protos.ssh.client_cipher_s2c) {
@@ -451,6 +471,11 @@ static u_int16_t concat_hash_string(struct ndpi_detection_module_struct *ndpi_st
         strncpy(tmp, (const char*)&packet->payload[offset], len);
         tmp[len] = '\0';
         flow->metadata.protos.ssh.client_cipher_s2c = tmp;
+
+        /* The server KEXINIT was received first */
+        if(flow->metadata.protos.ssh.server_cipher_s2c && !flow->metadata.protos.ssh.negotiated_cipher_s2c)
+          flow->metadata.protos.ssh.negotiated_cipher_s2c =
+            ssh_negotiate_algorithm(tmp, flow->metadata.protos.ssh.server_cipher_s2c);
       }
     }
   }
@@ -618,6 +643,65 @@ static void ndpi_ssh_zap_cr(char *str, int len) {
 
 /* ************************************************************************ */
 
+/*
+  The KEXINIT of some clients (e.g. OpenSSH) is larger than a TCP segment: collect the segments in a buffer.
+  Return 1 while the message is incomplete (nothing to dissect yet). When it is complete (return 0) the
+  packet points to the whole message, to be released with ssh_release_kexinit()
+*/
+static int ssh_reassemble_kexinit(struct ndpi_detection_module_struct *ndpi_struct,
+				  struct ndpi_flow_struct *flow) {
+  struct ndpi_packet_struct *packet = &ndpi_struct->packet;
+  u_int32_t expected;
+
+  if(flow->metadata.protos.ssh.kexinit_buf) {
+    u_int32_t n;
+
+    if(packet->packet_direction != flow->metadata.protos.ssh.kexinit_dir)
+      return(0); /* Other direction: not part of the message */
+
+    n = ndpi_min((u_int32_t)packet->payload_packet_len,
+		 (u_int32_t)(flow->metadata.protos.ssh.kexinit_expected - flow->metadata.protos.ssh.kexinit_len));
+    memcpy(&flow->metadata.protos.ssh.kexinit_buf[flow->metadata.protos.ssh.kexinit_len], packet->payload, n);
+    flow->metadata.protos.ssh.kexinit_len += n;
+
+    if(flow->metadata.protos.ssh.kexinit_len < flow->metadata.protos.ssh.kexinit_expected)
+      return(1);
+
+    packet->payload = flow->metadata.protos.ssh.kexinit_buf;
+    packet->payload_packet_len = flow->metadata.protos.ssh.kexinit_len;
+    return(0);
+  }
+
+  if(packet->payload_packet_len > 5 && packet->payload[5] == 20 /* key exchange init */) {
+    expected = ntohl(get_u_int32_t(packet->payload, 0)) + 4;
+
+    if(expected > packet->payload_packet_len && expected <= 0xFFFF) {
+      flow->metadata.protos.ssh.kexinit_buf = (u_int8_t*)ndpi_malloc(expected);
+
+      if(flow->metadata.protos.ssh.kexinit_buf) {
+	memcpy(flow->metadata.protos.ssh.kexinit_buf, packet->payload, packet->payload_packet_len);
+	flow->metadata.protos.ssh.kexinit_len = packet->payload_packet_len;
+	flow->metadata.protos.ssh.kexinit_expected = expected;
+	flow->metadata.protos.ssh.kexinit_dir = packet->packet_direction;
+	return(1);
+      }
+    }
+  }
+
+  return(0);
+}
+
+/* ************************************************************************ */
+
+static void ssh_release_kexinit(struct ndpi_flow_struct *flow) {
+  if(flow->metadata.protos.ssh.kexinit_buf) {
+    ndpi_free(flow->metadata.protos.ssh.kexinit_buf);
+    flow->metadata.protos.ssh.kexinit_buf = NULL;
+  }
+}
+
+/* ************************************************************************ */
+
 static void ndpi_search_ssh_tcp(struct ndpi_detection_module_struct *ndpi_struct,
 				struct ndpi_flow_struct *flow) {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
@@ -681,8 +765,15 @@ static void ndpi_search_ssh_tcp(struct ndpi_detection_module_struct *ndpi_struct
 
     }
   } else if(packet->payload_packet_len > 5) {
-    u_int8_t msgcode = *(packet->payload + 5);
+    const u_int8_t *orig_payload = packet->payload;
+    u_int16_t orig_payload_len = packet->payload_packet_len;
+    u_int8_t msgcode;
     ndpi_MD5_CTX ctx;
+
+    if(ssh_reassemble_kexinit(ndpi_struct, flow))
+      return; /* Waiting for the other segments of the KEXINIT */
+
+    msgcode = *(packet->payload + 5);
     
     if(msgcode == 20 /* key exchange init */) {
       if(ndpi_struct->cfg.ssh_hassh_fingerprint_enabled || ndpi_struct->cfg.ssh_hassh_data_enabled) {
@@ -756,6 +847,12 @@ static void ndpi_search_ssh_tcp(struct ndpi_detection_module_struct *ndpi_struct
       printf("[SSH] Dissection completed\n");
 #endif
       flow->core.extra_packets_func = NULL; /* We're good now */
+    }
+
+    if(packet->payload != orig_payload) {
+      ssh_release_kexinit(flow);
+      packet->payload = orig_payload;
+      packet->payload_packet_len = orig_payload_len;
     }
 
     return;
