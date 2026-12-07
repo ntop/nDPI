@@ -389,11 +389,11 @@ char* ndpi_compute_ndpi_flow_fingerprint(struct ndpi_detection_module_struct *nd
 #define TLSF_SEP        0x0000
 #define TLSF_N_BLOCKS   8
 
-/* Extension tier (registry v6, TLSF/README.md Appendix B): E, A, P, or L (default) */
+/* Extension tier (registry v7, TLSF/README.md Appendix B): E, A, P, or L (default) */
 static char tlsf_tier(u_int16_t t) {
   switch(t) {
   case 0x0000: case 0x0015: case 0x0023: case 0x0029: case 0x002A: case 0x002C:
-  case 0x002D: case 0xFE0D: case 0xFFCE: case 0x754F: case 0x7550:
+  case 0x002D: case 0x003A: case 0xFE0D: case 0xFFCE: case 0x754F: case 0x7550:
     return('E');
   case 0x0001: case 0x0005: case 0x000E: case 0x0010: case 0x0011: case 0x0012:
   case 0x002F: case 0x0031: case 0x3374: case 0x4469: case 0x44CD:
@@ -455,11 +455,11 @@ static u_int32_t tlsf_hash(const u_int8_t *b, u_int n) {
 
 /* ****************************************** */
 
-/* TLSF-C: "lib_ext-lib_algs-policy-app_props", 8 hex digits each (out_len >= 36) */
+/* TLSF-C: "lib_ext-lib_algs-policy-app_ext", 8 hex digits each (out_len >= 36) */
 void ndpi_compute_tlsf_client(const ndpi_tls_client_info *c, char *out, u_int out_len) {
   u_int8_t b[TLSF_BUF_LEN], g;
   u_int n;
-  u_int32_t lib_ext, lib_algs, policy, app_props;
+  u_int32_t lib_ext, lib_algs, policy, app_ext;
 
   g = c->grease_flags /* GREASE already removed while parsing */
     | tlsf_has_grease(c->cipher, c->num_ciphers, TLSF_G_CIPHER)
@@ -488,9 +488,9 @@ void ndpi_compute_tlsf_client(const ndpi_tls_client_info *c, char *out, u_int ou
 
   /* SNI is not hashed: it does not say which software the client is */
   n = 0, tlsf_put_types(b, &n, c->tls_extension, c->num_tls_extensions, 'A');
-  app_props = tlsf_hash(b, n);
+  app_ext = tlsf_hash(b, n);
 
-  ndpi_snprintf(out, out_len, "%08x-%08x-%08x-%08x", lib_ext, lib_algs, policy, app_props);
+  ndpi_snprintf(out, out_len, "%08x-%08x-%08x-%08x", lib_ext, lib_algs, policy, app_ext);
 }
 
 /* ****************************************** */
