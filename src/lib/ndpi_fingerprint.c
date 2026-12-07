@@ -460,8 +460,6 @@ void ndpi_compute_tlsf_client(const ndpi_tls_client_info *c, char *out, u_int ou
   u_int8_t b[TLSF_BUF_LEN], g;
   u_int n;
   u_int32_t lib_ext, lib_algs, policy, app_props;
-  u_int8_t has_sni = 0;
-  u_int16_t i;
 
   g = c->grease_flags /* GREASE already removed while parsing */
     | tlsf_has_grease(c->cipher, c->num_ciphers, TLSF_G_CIPHER)
@@ -469,10 +467,6 @@ void ndpi_compute_tlsf_client(const ndpi_tls_client_info *c, char *out, u_int ou
     | tlsf_has_grease(c->supported_group, c->num_supported_groups, TLSF_G_GROUPS)
     | tlsf_has_grease(c->signature_algorithm, c->num_signature_algorithms, TLSF_G_SIGALGS)
     | tlsf_has_grease(c->supported_version, c->num_supported_versions, TLSF_G_VERSIONS);
-
-  for(i=0; (i<c->num_tls_extensions) && (i<MAX_NUM_JA); i++)
-    if(c->tls_extension[i] == 0x0000 /* server_name */)
-      has_sni = 0xFF;
 
   n = 0, tlsf_put_types(b, &n, c->tls_extension, c->num_tls_extensions, 'L');
   lib_ext = tlsf_hash(b, n);
@@ -492,9 +486,8 @@ void ndpi_compute_tlsf_client(const ndpi_tls_client_info *c, char *out, u_int ou
   tlsf_put_types(b, &n, c->tls_extension, c->num_tls_extensions, 'P');
   policy = tlsf_hash(b, n);
 
-  n = 0;
-  b[n++] = has_sni;
-  tlsf_put_types(b, &n, c->tls_extension, c->num_tls_extensions, 'A');
+  /* SNI is not hashed: it does not say which software the client is */
+  n = 0, tlsf_put_types(b, &n, c->tls_extension, c->num_tls_extensions, 'A');
   app_props = tlsf_hash(b, n);
 
   ndpi_snprintf(out, out_len, "%08x-%08x-%08x-%08x", lib_ext, lib_algs, policy, app_props);
