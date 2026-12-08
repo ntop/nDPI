@@ -385,15 +385,14 @@ char* ndpi_compute_ndpi_flow_fingerprint(struct ndpi_detection_module_struct *nd
 #define TLSF_G_GROUPS   0x04
 #define TLSF_G_SIGALGS  0x08
 #define TLSF_G_VERSIONS 0x10
-#define TLSF_BUF_LEN    640 /* >= 2 * (4 lists * MAX_NUM_JA) + separators + flags */
-#define TLSF_SEP        0x0000
+#define TLSF_BUF_LEN    640 /* >= 2 * (4 lists * MAX_NUM_JA) + flags */
 #define TLSF_N_BLOCKS   8
 
-/* Extension tier (registry v7, TLSF/README.md Appendix B): E, A, P, or L (default) */
+/* Extension tier (registry v8, TLSF/README.md Appendix B): E, A, P, or L (default) */
 static char tlsf_tier(u_int16_t t) {
   switch(t) {
   case 0x0000: case 0x0015: case 0x0023: case 0x0029: case 0x002A: case 0x002C:
-  case 0x002D: case 0x003A: case 0xFE0D: case 0xFFCE: case 0x754F: case 0x7550:
+  case 0x001B: case 0x002D: case 0x003A: case 0xFE0D: case 0xFFCE: case 0x754F: case 0x7550:
     return('E');
   case 0x0001: case 0x0005: case 0x000E: case 0x0010: case 0x0011: case 0x0012:
   case 0x002F: case 0x0031: case 0x3374: case 0x4469: case 0x44CD:
@@ -473,16 +472,13 @@ void ndpi_compute_tlsf_client(const ndpi_tls_client_info *c, char *out, u_int ou
 
   n = 0;
   tlsf_put_list(b, &n, c->supported_group, c->num_supported_groups);
-  tlsf_put16(b, &n, TLSF_SEP);
   tlsf_put_list(b, &n, c->signature_algorithm, c->num_signature_algorithms);
   b[n++] = g;
   lib_algs = tlsf_hash(b, n);
 
   n = 0;
   tlsf_put_list(b, &n, c->cipher, c->num_ciphers);
-  tlsf_put16(b, &n, TLSF_SEP);
   tlsf_put_list(b, &n, c->supported_version, c->num_supported_versions);
-  tlsf_put16(b, &n, TLSF_SEP);
   tlsf_put_types(b, &n, c->tls_extension, c->num_tls_extensions, 'P');
   policy = tlsf_hash(b, n);
 
