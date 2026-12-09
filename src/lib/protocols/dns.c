@@ -989,6 +989,7 @@ static int dns_tcp_process(struct ndpi_detection_module_struct *ndpi_struct,
         dns_tcp_reasm_free_dir(reasm);
         packet->payload = original_payload;
         packet->payload_packet_len = original_payload_len;
+        continue;
       }
       reasm->msg_len = msg_len;
     } else
