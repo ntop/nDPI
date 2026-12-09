@@ -11,7 +11,7 @@ rm -rf tmp
 mkdir -p tmp
 cd tmp;
 
-curl -o top-1m.csv.zip s3-us-west-1.amazonaws.com/umbrella-static/top-1m.csv.zip
+curl --proto '=https' --proto-redir '=https' -o top-1m.csv.zip https://s3-us-west-1.amazonaws.com/umbrella-static/top-1m.csv.zip
 unzip top-1m.csv.zip
 awk -F',' 'NR < 100000 { f="site_" NR ".txt"; gsub(/\r|\n/, "", $2); printf "%s", $2 > f; close(f) }' ./top-1m.csv
 rm -f top-1m*

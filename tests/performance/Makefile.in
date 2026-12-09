@@ -54,12 +54,12 @@ patricia_test: patriciasearch blacklist-ip.txt
 
 # Top 1 Million domains (NetAPI Top 1M, CC BY 4.0; the Alexa list is gone)
 top-1m.csv:
-	wget -O top-1m.csv.tmp https://netapi.com/netapi_top1mln.csv
+	wget --https-only -O top-1m.csv.tmp https://netapi.com/netapi_top1mln.csv
 	tail -n +2 top-1m.csv.tmp > top-1m.csv
 	$(RM) top-1m.csv.tmp
 
 blacklist-ip.txt:
-	wget http://blacklists.ntop.org/blacklist-ip.txt
+	wget --https-only https://blacklists.ntop.org/blacklist-ip.txt
 
 clean:
 	$(RM) $(TOOLS) $(TESTS) *.o *.lo
