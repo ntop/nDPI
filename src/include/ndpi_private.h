@@ -734,7 +734,13 @@ void switch_to_tls(struct ndpi_detection_module_struct *ndpi_struct,
 			  struct ndpi_flow_struct *flow, int first_dtls_pkt);
 int is_dtls(const u_int8_t *buf, u_int32_t buf_len, u_int32_t *block_len);
 void switch_extra_dissection_to_tls(struct ndpi_detection_module_struct *ndpi_struct,
-				    struct ndpi_flow_struct *flow);
+					    struct ndpi_flow_struct *flow);
+int ndpi_search_tls_buffer(struct ndpi_detection_module_struct *ndpi_struct,
+                           struct ndpi_flow_struct *flow,
+                           struct ndpi_flow_tls_quic_metadata_struct *tls,
+                           message_t *message,
+                           const u_int8_t *payload,
+                           u_int16_t payload_len);
 void switch_extra_dissection_to_tls_obfuscated_heur(struct ndpi_detection_module_struct* ndpi_struct,
                                                     struct ndpi_flow_struct* flow);
 
