@@ -1,0 +1,37 @@
+DPI Packets (TCP):	7	(7.00 pkts/flow)
+Confidence DPI              : 1 (flows)
+Num dissector calls: 1 (1.00 diss/flow)
+LRU cache ookla:      0/0/0 (insert/search/found)
+LRU cache bittorrent: 0/0/0 (insert/search/found)
+LRU cache stun:       0/0/0 (insert/search/found)
+LRU cache tls_cert:   0/0/0 (insert/search/found)
+LRU cache mining:     0/0/0 (insert/search/found)
+LRU cache msteams:    0/0/0 (insert/search/found)
+LRU cache fpc_dns:    0/1/0 (insert/search/found)
+LRU cache signal:     0/0/0 (insert/search/found)
+Automa host:          0/0 (search/found)
+Automa domain:        0/0 (search/found)
+Automa tls cert:      0/0 (search/found)
+Automa risk mask:     0/0 (search/found)
+Automa common alpns:  0/0 (search/found)
+Patricia risk mask:   0/0 (search/found)
+Patricia risk mask IPv6: 0/0 (search/found)
+Patricia risk:        0/0 (search/found)
+Patricia risk IPv6:   0/0 (search/found)
+Patricia protocols:   2/0 (search/found)
+Patricia protocols IPv6: 0/0 (search/found)
+Hash malicious ja4:        0/0 (search/found)
+Hash malicious sha1:       0/0 (search/found)
+Hash TCP fingerprints:     1/0 (search/found)
+Hash public domain suffix: 0/0 (search/found)
+Hash ja4 custom protos:    0/0 (search/found)
+Hash fp custom protos:     0/0 (search/found)
+Hash url custom protos:    0/0 (search/found)
+
+SSH	10	1316	1
+
+Acceptable                      10 1316          1            
+
+RemoteAccess                    10 1316          1            
+
+	1	TCP 192.168.250.30:51022 <-> 192.168.250.10:22 [proto: 92/SSH][Stack: SSH][IP: 0/Unknown][Encrypted][Confidence: DPI][FPC: 0/Unknown, Confidence: Unknown][DPI packets: 7][cat: RemoteAccess/12][Breed: Acceptable][6 pkts/728 bytes <-> 4 pkts/588 bytes][Goodput ratio: 53/60][0.01 sec][Hostname/SNI: SSH-2.0-OpenSSH_10.2p1][bytes ratio: 0.106 (Mixed)][IAT c2s/s2c min/avg/max/stddev: 1/2 2/2 2/3 0/0][Pkt Len c2s/s2c min/avg/max/stddev: 54/54 121/147 414/382 131/136][TCP Fingerprint: 2_64_64240_58b6a464/Unknown][MSS: 1460][HASSH-C: F7B92BCA1A7D88C35D881535FF52D82E][Server: SSH-2.0-OpenSSH_10.2p1][HASSH-S: 30080F65E0C1794EA9C5A1CCC9BC41B0][Plen Bins: 50,0,0,0,0,0,0,0,0,0,25,25,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]

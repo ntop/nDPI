@@ -1,0 +1,43 @@
+DPI Packets (UDP):	24	(3.43 pkts/flow)
+Confidence DPI              : 7 (flows)
+Num dissector calls: 7 (1.00 diss/flow)
+LRU cache ookla:      0/0/0 (insert/search/found)
+LRU cache bittorrent: 0/0/0 (insert/search/found)
+LRU cache stun:       0/0/0 (insert/search/found)
+LRU cache tls_cert:   0/0/0 (insert/search/found)
+LRU cache mining:     0/0/0 (insert/search/found)
+LRU cache msteams:    0/0/0 (insert/search/found)
+LRU cache fpc_dns:    0/0/0 (insert/search/found)
+LRU cache signal:     0/0/0 (insert/search/found)
+Automa host:          0/0 (search/found)
+Automa domain:        0/0 (search/found)
+Automa tls cert:      0/0 (search/found)
+Automa risk mask:     0/0 (search/found)
+Automa common alpns:  0/0 (search/found)
+Patricia risk mask:   2/0 (search/found)
+Patricia risk mask IPv6: 0/0 (search/found)
+Patricia risk:        0/0 (search/found)
+Patricia risk IPv6:   0/0 (search/found)
+Patricia protocols:   14/0 (search/found)
+Patricia protocols IPv6: 0/0 (search/found)
+Hash malicious ja4:        0/0 (search/found)
+Hash malicious sha1:       0/0 (search/found)
+Hash TCP fingerprints:     0/0 (search/found)
+Hash public domain suffix: 0/0 (search/found)
+Hash ja4 custom protos:    0/0 (search/found)
+Hash fp custom protos:     0/0 (search/found)
+Hash url custom protos:    0/0 (search/found)
+
+IPSec	26	12101	7
+
+Safe                            26 12101         7            
+
+VPN                             26 12101         7            
+
+	1	UDP 192.168.250.21:4500 <-> 192.168.250.10:4500 [proto: 79/IPSec][Stack: IPSec][IP: 0/Unknown][Encrypted][Confidence: DPI][FPC: 79/IPSec, Confidence: DPI][DPI packets: 5][cat: VPN/2][Breed: Safe][3 pkts/1729 bytes <-> 2 pkts/1478 bytes][Goodput ratio: 93/94][0.01 sec][Risk: ** Malformed Packet **** Susp Entropy **][Risk Score: 20][Risk Info: Entropy: 7.798 (Encrypted or Random?);Invalid IPSec/ISAKMP Header][Plen Bins: 0,0,20,0,0,0,0,20,20,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,20,0,0,20,0,0,0,0,0,0,0,0]
+	2	UDP 192.168.250.22:500 <-> 192.168.250.10:500 [proto: 79/IPSec][Stack: IPSec][IP: 0/Unknown][Encrypted][Confidence: DPI][FPC: 79/IPSec, Confidence: DPI][DPI packets: 2][cat: VPN/2][Breed: Safe][1 pkts/1426 bytes <-> 1 pkts/1338 bytes][Goodput ratio: 97/97][< 1 sec][request IKE/AES_GCM_16/HMAC_SHA2_384/NONE/UNKNOWN][response IKE/AES_GCM_16/HMAC_SHA2_384/NONE/UNKNOWN][PLAIN TEXT (@q@TAdT)][Plen Bins: 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,50,0,0,50,0,0,0,0]
+	3	UDP 192.168.250.23:500 <-> 192.168.250.10:500 [proto: 79/IPSec][Stack: IPSec][IP: 0/Unknown][Encrypted][Confidence: DPI][FPC: 79/IPSec, Confidence: DPI][DPI packets: 4][cat: VPN/2][Breed: Safe][2 pkts/1580 bytes <-> 2 pkts/594 bytes][Goodput ratio: 95/86][0.00 sec][request IKE/AES_CBC/HMAC_SHA2_256/HMAC_SHA2_256_128/MODP_3072][response IKE/AES_CBC/HMAC_SHA2_256/HMAC_SHA2_256_128/MODP_2048][Plen Bins: 0,25,0,0,0,0,0,0,0,0,0,0,0,0,25,0,0,0,0,25,0,0,0,0,0,0,25,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+	4	UDP 192.168.250.24:500 <-> 192.168.250.10:500 [proto: 79/IPSec][Stack: IPSec][IP: 0/Unknown][Encrypted][Confidence: DPI][FPC: 79/IPSec, Confidence: DPI][DPI packets: 7][cat: VPN/2][Breed: Safe][5 pkts/1158 bytes <-> 4 pkts/1004 bytes][Goodput ratio: 82/83][0.01 sec][bytes ratio: 0.071 (Mixed)][IAT c2s/s2c min/avg/max/stddev: 0/0 2/2 4/3 2/1][Pkt Len c2s/s2c min/avg/max/stddev: 118/134 232/251 438/438 112/113][Plen Bins: 0,0,22,11,0,44,0,0,0,0,0,0,22,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+	5	UDP 192.168.250.23:4500 <-> 192.168.250.10:4500 [proto: 79/IPSec][Stack: IPSec][IP: 0/Unknown][Encrypted][Confidence: DPI][FPC: 79/IPSec, Confidence: DPI][DPI packets: 2][cat: VPN/2][Breed: Safe][1 pkts/318 bytes <-> 1 pkts/286 bytes][Goodput ratio: 87/85][0.00 sec][Plen Bins: 0,0,0,0,0,0,0,50,50,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+	6	UDP 192.168.250.22:4500 <-> 192.168.250.10:4500 [proto: 79/IPSec][Stack: IPSec][IP: 0/Unknown][Encrypted][Confidence: DPI][FPC: 79/IPSec, Confidence: DPI][DPI packets: 2][cat: VPN/2][Breed: Safe][1 pkts/323 bytes <-> 1 pkts/279 bytes][Goodput ratio: 87/85][0.00 sec][Plen Bins: 0,0,0,0,0,0,0,50,50,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+	7	UDP 192.168.250.21:500 <-> 192.168.250.10:500 [proto: 79/IPSec][Stack: IPSec][IP: 0/Unknown][Encrypted][Confidence: DPI][FPC: 79/IPSec, Confidence: DPI][DPI packets: 2][cat: VPN/2][Breed: Safe][1 pkts/290 bytes <-> 1 pkts/298 bytes][Goodput ratio: 85/86][0.00 sec][request IKE/AES_GCM_16/HMAC_SHA2_384/NONE/CURVE25519][response IKE/AES_GCM_16/HMAC_SHA2_384/NONE/CURVE25519][Plen Bins: 0,0,0,0,0,0,0,50,50,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
