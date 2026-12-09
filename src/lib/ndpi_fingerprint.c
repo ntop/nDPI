@@ -385,7 +385,7 @@ char* ndpi_compute_ndpi_flow_fingerprint(struct ndpi_detection_module_struct *nd
 #define TLSF_G_GROUPS   0x04
 #define TLSF_G_SIGALGS  0x08
 #define TLSF_G_VERSIONS 0x10
-#define TLSF_BUF_LEN    640 /* >= 2 * (4 lists * MAX_NUM_JA) + flags */
+#define TLSF_BUF_LEN    (3 * 2 * MAX_NUM_JA) /* Worst case: 3 lists of MAX_NUM_JA u16s (768); server <= 518 */
 #define TLSF_N_BLOCKS   8
 
 /* Extension tier (registry v8, TLSF/README.md Appendix B): E, A, P, or L (default) */
@@ -413,6 +413,9 @@ static int tlsf_cmp_u16(const void *a, const void *b) {
 }
 
 static void tlsf_put16(u_int8_t *b, u_int *n, u_int16_t v) {
+  if(*n + 2 > TLSF_BUF_LEN)
+    return;
+
   b[(*n)++] = v >> 8;
   b[(*n)++] = v & 0xFF;
 }
