@@ -443,7 +443,7 @@ case "$host" in
       case "$host" in
         x86_64-*)
           BUILD_MINGW_X64=1
-          NDPI_LDFLAGS="${NDPI_LDFLAGS} -L/mingw64/lib"
+          NDPI_LDFLAGS="${NDPI_LDFLAGS} -L${MINGW_PREFIX:-/mingw64}/lib"
         ;;
         i686-*)
           NDPI_LDFLAGS="${NDPI_LDFLAGS} -L/mingw32/lib"
@@ -458,7 +458,7 @@ case "$host" in
       EXE_SUFFIX=".exe"
       AS_IF([test "${enable_npcap+set}" = set && test "${with_only_libndpi+set}" != set],
             [PKG_CHECK_MODULES([PCAP], [libpcap], [PCAP_LIB="" PCAP_INC="${pkg_cv_PCAP_CFLAGS}"])
-             AC_CHECK_LIB([pcap], [pcap_open_live],, [AC_MSG_ERROR([Missing msys2/mingw libpcap library. Install it with `pacman -S mingw-w64-x86_64-libpcap' (msys2).])])])
+             AC_CHECK_LIB([pcap], [pcap_open_live],, [AC_MSG_ERROR([Missing msys2/mingw libpcap library. Install it with `pacman -S ${MINGW_PACKAGE_PREFIX:-mingw-w64-x86_64}-libpcap' (msys2).])])])
       ;;
    *)
       if test -n "$LIBPCAP_PATH"; then :
