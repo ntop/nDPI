@@ -20,14 +20,15 @@ EXTRA_DIST = README.md README.cve.md README.fuzzer.md README.license.md CHANGELO
 	fingerprint/nDPI_TCP_fingerprint.md fingerprint/ndpi_tcp_fp.py fingerprint/nDPI_TLS_Fingerprint.md fingerprint/README.md \
 	influxdb/Makefile.in influxdb/metric_anomaly.c influxdb/README.txt \
 	rrdtool/Makefile.in rrdtool/README.txt rrdtool/rrd_anomaly.c rrdtool/rrd_similarity.c \
-	doc/requirements.txt doc/conf.py doc/flow_risks.rst doc/protocols.rst doc/guide/nDPI_QuickStartGuide.pages \
-		doc/guide/nDPI_QuickStartGuide.pdf doc/img/logo.png doc/index.rst \
-		doc/Makefile doc/what_is_ndpi.rst \
-		doc/FAQ.rst \
-		doc/configuration_parameters.rst \
-		doc/library_initialization.rst \
-		doc/monitoring.rst \
-		doc/usdt.rst \
+	doc/Makefile doc/package.json doc/package-lock.json doc/requirements.txt \
+		doc/.vitepress/config.mts doc/.vitepress/nav.json \
+		doc/.vitepress/theme/index.ts doc/.vitepress/theme/style.css \
+		doc/index.md doc/what_is_ndpi.md doc/FAQ.md doc/flow_risks.md doc/protocols.md \
+		doc/configuration_parameters.md doc/library_initialization.md \
+		doc/monitoring.md doc/usdt.md \
+		doc/guide/nDPI_QuickStartGuide.pages doc/guide/nDPI_QuickStartGuide.pdf \
+		doc/img/logo.png doc/public/logo.png \
+		doc/tools/legacy-images.mjs doc/tools/pdf.mjs \
 	python/DEV_GUIDE.md python/dev_requirements.txt python/ndpi_example.py python/ndpi/__init__.py \
 		python/ndpi/ndpi_build.py python/ndpi/ndpi.py python/README.md \
 		python/requirements.txt python/setup.py python/tests.py \
@@ -49,10 +50,10 @@ EXTRA_DIST = README.md README.cve.md README.fuzzer.md README.license.md CHANGELO
 	example/README.md
 
 doc:
-	make -C doc html
+	make -C doc dist
 
 doc-view:
-	python3 -m http.server --bind 127.0.0.1 --directory doc/_build/html 8080
+	make -C doc serve
 
 coverage: all
 	$(MKDIR_P) coverage_report/ndpi_coverage_report
