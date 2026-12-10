@@ -8,6 +8,9 @@
 #ifndef DIGEST_CRYPT_H
 #define DIGEST_CRYPT_H
 
+/* nDPI: rename the global symbols (see gcrypt_light_names.h) */
+#include "../gcrypt_light_names.h"
+
 #define HMAC_SHA256_DIGEST_SIZE 32  /* Same as SHA-256's output size. */
 #define SHA256_DIGEST_SIZE 32
 

@@ -27,6 +27,9 @@
 #ifndef MBEDTLS_CIPHER_H
 #define MBEDTLS_CIPHER_H
 
+/* nDPI: rename the global symbols (see gcrypt_light_names.h) */
+#include "../gcrypt_light_names.h"
+
 
 
 #if defined(MBEDTLS_GCM_C) || defined(MBEDTLS_CCM_C) || defined(MBEDTLS_CHACHAPOLY_C)
