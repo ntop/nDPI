@@ -80,7 +80,9 @@ ABS_SRCDIR="@abs_top_srcdir@"
 ABS_BUILDDIR="@abs_top_builddir@"
 READER="${CMD_PREFIX} ../../../example/ndpiReader${EXE_SUFFIX} --cfg=filename.config,../../../example/config.txt -A -p ../../..//example/protos.txt -c ../../..//example/categories.txt -r ../../../example/risky_domains.txt -j ../../../example/ja4_fingerprints.csv -S ../../..//example/sha1_fingerprints.csv -G ../../../lists -L ../../../lists/public_suffix_list.dat -q -K JSON -k /dev/null -t -v 2"
 READER_UTESTS="${CMD_PREFIX} ./example/ndpiReader${EXE_SUFFIX} --run-tests"
-#Used by plugins; different variables for Linux and macOS: no harm in setting always both of them
+#Needed when ndpiReader is linked with the shared library (--disable-static),
+#and by plugins linked with libndpi (i.e. on macOS); different variables for
+#Linux and macOS: no harm in setting always both of them
 LD_LIBRARY_PATH=${ABS_BUILDDIR}/src/lib/
 DYLD_LIBRARY_PATH=${ABS_BUILDDIR}/src/lib/
 
