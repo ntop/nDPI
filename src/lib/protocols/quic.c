@@ -25,13 +25,13 @@
 #include <gcrypt_light.h>
 #endif
 
-extern gcry_error_t hkdf_expand(int hashalgo, const uint8_t *prk, uint32_t prk_len,
-                                const uint8_t *info, uint32_t info_len,
-                                uint8_t *out, uint32_t out_len);
-extern gcry_error_t hkdf_extract(int hashalgo, const uint8_t *salt, size_t salt_len,
-                                 const uint8_t *ikm, size_t ikm_len, uint8_t *prk);
-extern int hkdf_expand_label(int hashalgo, uint8_t *secret, uint32_t secret_len,
-                             const char *label, uint8_t *out, uint32_t out_len);
+extern gcry_error_t ndpi_hkdf_expand(int hashalgo, const uint8_t *prk, uint32_t prk_len,
+                                     const uint8_t *info, uint32_t info_len,
+                                     uint8_t *out, uint32_t out_len);
+extern gcry_error_t ndpi_hkdf_extract(int hashalgo, const uint8_t *salt, size_t salt_len,
+                                      const uint8_t *ikm, size_t ikm_len, uint8_t *prk);
+extern int ndpi_hkdf_expand_label(int hashalgo, uint8_t *secret, uint32_t secret_len,
+                                  const char *label, uint8_t *out, uint32_t out_len);
 
 /* This dissector handles GQUIC and IETF-QUIC both.
    Main references:
@@ -381,7 +381,7 @@ static int ciphers_init(struct ndpi_detection_module_struct *ndpi_struct,
     NDPI_LOG_DBG(ndpi_struct, "Failed to create HP cipher\n");
     return 0;
   }
-  if(!hkdf_expand_label(QUIC_HASH_ALGO, secret, hash_len, hp_label, hp_key, sizeof(hp_key)) ||
+  if(!ndpi_hkdf_expand_label(QUIC_HASH_ALGO, secret, hash_len, hp_label, hp_key, sizeof(hp_key)) ||
      gcry_cipher_setkey(ciphers->hp_cipher.hp_cipher, hp_key, sizeof(hp_key)) != 0) {
     gcry_cipher_close(ciphers->hp_cipher.hp_cipher);
     NDPI_LOG_DBG(ndpi_struct, "Failed to derive key material for HP cipher\n");
@@ -395,8 +395,8 @@ static int ciphers_init(struct ndpi_detection_module_struct *ndpi_struct,
     NDPI_LOG_DBG(ndpi_struct, "Failed to create PP cipher\n");
     return 0;
   }
-  if(!hkdf_expand_label(QUIC_HASH_ALGO, secret, hash_len, key_label, write_key, sizeof(write_key)) ||
-     !hkdf_expand_label(QUIC_HASH_ALGO, secret, hash_len, iv_label, ciphers->pp_cipher.pp_iv, sizeof(ciphers->pp_cipher.pp_iv)) ||
+  if(!ndpi_hkdf_expand_label(QUIC_HASH_ALGO, secret, hash_len, key_label, write_key, sizeof(write_key)) ||
+     !ndpi_hkdf_expand_label(QUIC_HASH_ALGO, secret, hash_len, iv_label, ciphers->pp_cipher.pp_iv, sizeof(ciphers->pp_cipher.pp_iv)) ||
      gcry_cipher_setkey(ciphers->pp_cipher.pp_cipher, write_key, sizeof(write_key)) != 0) {
     gcry_cipher_close(ciphers->pp_cipher.pp_cipher);
     gcry_cipher_close(ciphers->hp_cipher.hp_cipher);
@@ -567,66 +567,66 @@ static int get_initial_secrets(struct ndpi_detection_module_struct *ndpi_struct,
       0x50, 0x45, 0x74, 0xEF, 0xD0, 0x66, 0xFE, 0x2F, 0x9D, 0x94,
       0x5C, 0xFC, 0xDB, 0xD3, 0xA7, 0xF0, 0xD3, 0xB5, 0x6B, 0x45
     };
-    err = hkdf_extract(QUIC_HASH_ALGO, hs_salt_draft_q50, sizeof(hs_salt_draft_q50),
-                       cid, cid_len, secret);
+    err = ndpi_hkdf_extract(QUIC_HASH_ALGO, hs_salt_draft_q50, sizeof(hs_salt_draft_q50),
+                            cid, cid_len, secret);
   } else if(version == V_T050) {
     static const uint8_t hs_salt_draft_t50[20] = {
       0x7f, 0xf5, 0x79, 0xe5, 0xac, 0xd0, 0x72, 0x91, 0x55, 0x80,
       0x30, 0x4c, 0x43, 0xa2, 0x36, 0x7c, 0x60, 0x48, 0x83, 0x10
     };
-    err = hkdf_extract(QUIC_HASH_ALGO, hs_salt_draft_t50, sizeof(hs_salt_draft_t50),
-                       cid, cid_len, secret);
+    err = ndpi_hkdf_extract(QUIC_HASH_ALGO, hs_salt_draft_t50, sizeof(hs_salt_draft_t50),
+                            cid, cid_len, secret);
   } else if(version == V_T051) {
     static const uint8_t hs_salt_draft_t51[20] = {
       0x7a, 0x4e, 0xde, 0xf4, 0xe7, 0xcc, 0xee, 0x5f, 0xa4, 0x50,
       0x6c, 0x19, 0x12, 0x4f, 0xc8, 0xcc, 0xda, 0x6e, 0x03, 0x3d
     };
-    err = hkdf_extract(QUIC_HASH_ALGO, hs_salt_draft_t51, sizeof(hs_salt_draft_t51),
-                       cid, cid_len, secret);
+    err = ndpi_hkdf_extract(QUIC_HASH_ALGO, hs_salt_draft_t51, sizeof(hs_salt_draft_t51),
+                            cid, cid_len, secret);
   } else if(is_quic_ver_less_than(version, 22)) {
     static const uint8_t hs_salt_draft_22[20] = {
       0x7f, 0xbc, 0xdb, 0x0e, 0x7c, 0x66, 0xbb, 0xe9, 0x19, 0x3a,
       0x96, 0xcd, 0x21, 0x51, 0x9e, 0xbd, 0x7a, 0x02, 0x64, 0x4a
     };
-    err = hkdf_extract(QUIC_HASH_ALGO, hs_salt_draft_22, sizeof(hs_salt_draft_22),
-                       cid, cid_len, secret);
+    err = ndpi_hkdf_extract(QUIC_HASH_ALGO, hs_salt_draft_22, sizeof(hs_salt_draft_22),
+                            cid, cid_len, secret);
   } else if(is_quic_ver_less_than(version, 28)) {
     static const uint8_t hs_salt_draft_23[20] = {
       0xc3, 0xee, 0xf7, 0x12, 0xc7, 0x2e, 0xbb, 0x5a, 0x11, 0xa7,
       0xd2, 0x43, 0x2b, 0xb4, 0x63, 0x65, 0xbe, 0xf9, 0xf5, 0x02,
     };
-    err = hkdf_extract(QUIC_HASH_ALGO, hs_salt_draft_23, sizeof(hs_salt_draft_23),
+    err = ndpi_hkdf_extract(QUIC_HASH_ALGO, hs_salt_draft_23, sizeof(hs_salt_draft_23),
 
-                       cid, cid_len, secret);
+                            cid, cid_len, secret);
   } else if(is_quic_ver_less_than(version, 32)) {
     static const uint8_t hs_salt_draft_29[20] = {
       0xaf, 0xbf, 0xec, 0x28, 0x99, 0x93, 0xd2, 0x4c, 0x9e, 0x97,
       0x86, 0xf1, 0x9c, 0x61, 0x11, 0xe0, 0x43, 0x90, 0xa8, 0x99
     };
-    err = hkdf_extract(QUIC_HASH_ALGO, hs_salt_draft_29, sizeof(hs_salt_draft_29),
-                       cid, cid_len, secret);
+    err = ndpi_hkdf_extract(QUIC_HASH_ALGO, hs_salt_draft_29, sizeof(hs_salt_draft_29),
+                            cid, cid_len, secret);
   } else if (is_quic_ver_less_than(version, 34)) {
     static const uint8_t hs_salt_v1[20] = {
       0x38, 0x76, 0x2c, 0xf7, 0xf5, 0x59, 0x34, 0xb3, 0x4d, 0x17,
       0x9a, 0xe6, 0xa4, 0xc8, 0x0c, 0xad, 0xcc, 0xbb, 0x7f, 0x0a
     };
-    err = hkdf_extract(QUIC_HASH_ALGO, hs_salt_v1, sizeof(hs_salt_v1),
-                       cid, cid_len, secret);
+    err = ndpi_hkdf_extract(QUIC_HASH_ALGO, hs_salt_v1, sizeof(hs_salt_v1),
+                            cid, cid_len, secret);
   } else {
     static const uint8_t hs_salt_v2[20] = {
       0x0d, 0xed, 0xe3, 0xde, 0xf7, 0x00, 0xa6, 0xdb, 0x81, 0x93,
       0x81, 0xbe, 0x6e, 0x26, 0x9d, 0xcb, 0xf9, 0xbd, 0x2e, 0xd9
     };
-    err = hkdf_extract(QUIC_HASH_ALGO, hs_salt_v2, sizeof(hs_salt_v2),
-                       cid, cid_len, secret);
+    err = ndpi_hkdf_extract(QUIC_HASH_ALGO, hs_salt_v2, sizeof(hs_salt_v2),
+                            cid, cid_len, secret);
   }
   if(err) {
-    NDPI_LOG_DBG(ndpi_struct, "Error hkdf_extract: %s\n", __gcry_err(err, buferr, sizeof(buferr)));
+    NDPI_LOG_DBG(ndpi_struct, "Error ndpi_hkdf_extract: %s\n", __gcry_err(err, buferr, sizeof(buferr)));
     return -1;
   }
 
-  if(!hkdf_expand_label(QUIC_HASH_ALGO, secret, sizeof(secret), "client in",
-			client_initial_secret, QUIC_HASH_SHA2_256_LENGTH)) {
+  if(!ndpi_hkdf_expand_label(QUIC_HASH_ALGO, secret, sizeof(secret), "client in",
+                             client_initial_secret, QUIC_HASH_SHA2_256_LENGTH)) {
     NDPI_LOG_DBG(ndpi_struct, "Error quic_hkdf_expand_label: %s\n", __gcry_err(err, buferr, sizeof(buferr)));
     return -1;
   }
