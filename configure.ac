@@ -172,6 +172,8 @@ AS_IF([test "$cross_compiling" = yes], [
 dnl> Can't use AM_PROG_AR because not all of our Makefiles are automake (yet?)
 AC_CHECK_TOOL(AR, ar, [false])
 AC_CHECK_TOOL([RANLIB], [ranlib], [:])
+AC_CHECK_TOOL([NDPI_NM], [nm], [false])
+AC_SUBST(NDPI_NM)
 
 # Set OS_TYPE for Makefiles based on host system
 case "$host_os" in
@@ -625,6 +627,59 @@ AS_IF([test "x${PLUGINS_ENABLED}" = "x1"], [
   AC_CHECK_LIB([dl], [dlopen], [LIBDL="-ldl"])
 ])
 AM_CONDITIONAL([PLUGINS_ENABLED], [test "x${PLUGINS_ENABLED}" = "x1"])
+
+dnl> Plugins must use the same nDPI instance of the application loading them.
+dnl> An application linked with the static library must then export all the
+dnl> library symbols (the same ones exported by the shared library), so that
+dnl> the plugins bind to them, instead of loading and using another copy of
+dnl> the library. With ELF linkers that requires linking the application with:
+dnl>   -Wl,--whole-archive libndpi.a -Wl,--no-whole-archive -Wl,--dynamic-list=libndpi.dynlist
+dnl> where libndpi.dynlist (built with the static library) lists all these
+dnl> symbols. Only the in-tree applications loading plugins (ndpiReader) are
+dnl> linked in this way here.
+PLUGINS_HOST_EXPORT=0
+AS_IF([test "x${PLUGINS_ENABLED}" = "x1" -a "x${enable_static}" = "xyes" -a "x${OS_TYPE}" = "xUnix"], [
+  AC_MSG_CHECKING([whether the linker can export the static library symbols from an application])
+  echo "{ main; };" > conftest.dynlist
+  SAVED_CFLAGS="${CFLAGS}"
+  SAVED_LDFLAGS="${LDFLAGS}"
+  CFLAGS="${CFLAGS} ${NDPI_CFLAGS}"
+  LDFLAGS="${LDFLAGS} ${NDPI_LDFLAGS} -Wl,--whole-archive -Wl,--no-whole-archive -Wl,--dynamic-list=conftest.dynlist"
+  AC_LINK_IFELSE([AC_LANG_PROGRAM([], [])], [PLUGINS_HOST_EXPORT=1])
+  CFLAGS="${SAVED_CFLAGS}"
+  LDFLAGS="${SAVED_LDFLAGS}"
+  rm -f conftest.dynlist
+  AS_IF([test "x${PLUGINS_HOST_EXPORT}" = "x1"], [AC_MSG_RESULT([yes])], [
+    AC_MSG_RESULT([no])
+    AC_MSG_WARN([plugins loaded by applications linked with the static library might use a different copy of the nDPI library])
+  ])
+])
+AC_SUBST(PLUGINS_HOST_EXPORT)
+
+dnl> If the applications can provide the library symbols (exporting them, as
+dnl> above, or being linked with the shared library), the plugins are not linked
+dnl> with libndpi: they always bind to the nDPI instance of the application
+dnl> loading them, and libndpi.so is never loaded in addition to the static
+dnl> library. An application linked with the static library without exporting
+dnl> its symbols fails to load such plugins ("undefined symbol" error), instead
+dnl> of silently using two different copies of the library.
+dnl> The in-tree applications (ndpiReader) decide which case applies.
+PLUGINS_LDFLAGS=""
+PLUGINS_LINK_LIBNDPI=1
+AS_IF([test "x${PLUGINS_ENABLED}" = "x1" -a "x${OS_TYPE}" = "xUnix" -a \( "x${PLUGINS_HOST_EXPORT}" = "x1" -o "x${enable_static}" = "xno" \)], [
+  PLUGINS_LINK_LIBNDPI=0
+  dnl> Override any "-z defs" set by the environment (i.e. by some distributions)
+  AC_MSG_CHECKING([whether the linker supports -z undefs])
+  SAVED_CFLAGS="${CFLAGS}"
+  SAVED_LDFLAGS="${LDFLAGS}"
+  CFLAGS="${CFLAGS} ${NDPI_CFLAGS}"
+  LDFLAGS="${LDFLAGS} ${NDPI_LDFLAGS} -Wl,-z,undefs"
+  AC_LINK_IFELSE([AC_LANG_PROGRAM([], [])], [PLUGINS_LDFLAGS="-Wl,-z,undefs"; AC_MSG_RESULT([yes])], [AC_MSG_RESULT([no])])
+  CFLAGS="${SAVED_CFLAGS}"
+  LDFLAGS="${SAVED_LDFLAGS}"
+])
+AC_SUBST(PLUGINS_LDFLAGS)
+AC_SUBST(PLUGINS_LINK_LIBNDPI)
 
 dnl> Add base system libraries last (lowest-level dependencies)
 dnl> This ensures proper linking order: high-level libs -> low-level libs

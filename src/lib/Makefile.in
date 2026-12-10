@@ -50,6 +50,8 @@ NDPI_LIB_SHARED      = $(NDPI_LIB_SHARED_BASE).@NDPI_VERSION_SHORT@
 ENABLE_SHARED        = @enable_shared@
 ENABLE_STATIC        = @enable_static@
 USE_HOST_LIBGCRYPT   = @USE_HOST_LIBGCRYPT@
+PLUGINS_HOST_EXPORT  = @PLUGINS_HOST_EXPORT@
+NM                   = @NDPI_NM@
 
 ifneq ($(USE_HOST_LIBGCRYPT),0)
 TMP_OBJS := $(OBJECTS)
@@ -84,7 +86,16 @@ ifeq ($(NDPI_LIBS),)
 $(error Cannot build with both --disable-shared and --disable-static)
 endif
 
-all: $(NDPI_LIBS)
+# List of all the global symbols defined by the static library, used to export
+# them from the executables linking it (see PLUGINS_HOST_EXPORT in configure.ac)
+NDPI_LIB_DYNLIST =
+ifeq ($(PLUGINS_HOST_EXPORT),1)
+ifeq ($(ENABLE_STATIC),yes)
+NDPI_LIB_DYNLIST = libndpi.dynlist
+endif
+endif
+
+all: $(NDPI_LIBS) $(NDPI_LIB_DYNLIST)
 
 ndpi_main.o: $(srcdir)/ndpi_content_match.c.inc \
              $(srcdir)/ndpi_dga_match.c.inc \
@@ -105,6 +116,12 @@ $(NDPI_LIB_STATIC): $(OBJECTS)
 	   $(AR) rc $@ $(OBJECTS)
 	   $(RANLIB) $@      
 
+libndpi.dynlist: $(NDPI_LIB_STATIC)
+	{ echo "{"; \
+	  $(NM) -g -P $(NDPI_LIB_STATIC) | awk 'NF >= 2 && $$2 ~ /^[A-TV-Z]$$/ { print "  " $$1 ";" }' | LC_ALL=C sort -u; \
+	  echo "};"; } > $@.tmp
+	mv $@.tmp $@
+
 $(NDPI_LIB_SHARED): $(OBJECTS)
 	$(CC) -shared -fPIC $(AM_CFLAGS) $(CFLAGS) $(SONAME_FLAG) -o $@ $(AM_LDFLAGS) $(LDFLAGS) $(OBJECTS) $(LIBS)
 	ln -fs $(NDPI_LIB_SHARED) $(NDPI_LIB_SHARED_BASE)
@@ -114,7 +131,7 @@ $(NDPI_LIB_SHARED): $(OBJECTS)
 	$(CC) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) $(CFLAGS_$(notdir $<)) $(DEPFLAGS) -c $< -o $@
 
 clean:
-	$(RM) $(NDPI_LIB_STATIC) $(NDPI_LIB_SHARED) $(OBJECTS) *.o *.d *.so *.so.* *.lo *.dll *.la
+	$(RM) $(NDPI_LIB_STATIC) $(NDPI_LIB_SHARED) $(OBJECTS) *.o *.d *.so *.so.* *.lo *.dll *.la *.dynlist *.dynlist.tmp
 	$(RM) $(NDPI_LIB_SHARED_BASE) $(NDPI_LIB_SHARED_BASE).$(NDPI_VERSION_MAJOR)
 	$(RM) -r .libs .deps
 

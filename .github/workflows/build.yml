@@ -178,6 +178,25 @@ jobs:
           NDPI_FORCE_PARALLEL_UTESTS=1 NDPI_FORCE_PARALLEL_CONFIGS=1 NDPI_SKIP_PARALLEL_BAR=1 ./tests/do.sh
           ./tests/do-unit.sh
           ./tests/do-dga.sh
+      - name: Test that plugins use the same nDPI instance of ndpiReader
+        if: runner.os == 'Linux'
+        run: |
+          # ndpiReader is linked with the static library and the plugins are not
+          # linked with libndpi: all the plugin calls into nDPI must bind to
+          # ndpiReader itself, and libndpi.so must never be loaded
+          cd tests/cfgs/default/pcap
+          env -u LD_LIBRARY_PATH LD_DEBUG=bindings ../../../../example/ndpiReader --plugins-dir=../../../../src/lib/plugins -i plugin.pcapng -v 1 2> /tmp/bindings.txt > /tmp/plugin.txt
+          grep -E "^[[:space:]]+myproto +packets" /tmp/plugin.txt
+          grep -E "binding file [^ ]*myproto_plugin.so .* normal symbol .ndpi_" /tmp/bindings.txt > /tmp/plugin_bindings.txt
+          test -s /tmp/plugin_bindings.txt
+          if grep -v -E " to [^ ]*/ndpiReader \[" /tmp/plugin_bindings.txt; then
+            echo "::error::Plugin bound to another copy of the nDPI library"
+            exit 1
+          fi
+          if grep -m 1 "libndpi.so" /tmp/bindings.txt; then
+            echo "::error::libndpi.so loaded by ndpiReader linked with the static library"
+            exit 1
+          fi
 
   test-windows:
     name: ${{ matrix.os }} (msys2)
