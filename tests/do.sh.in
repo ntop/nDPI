@@ -16,6 +16,10 @@
 # To fail fast on first error (useful for CI):
 #
 # NDPI_FAIL_FAST=1 ./do.sh
+#
+# To run only some configurations (space separated list of names in tests/cfgs/):
+#
+# NDPI_TEST_CFGS="default caches_cfg" ./do.sh
 
 cd "$(dirname "${0}")" || exit 1
 
@@ -338,6 +342,17 @@ fi
 
 # Get list of configuration directories
 CONFIGS=$(find ./cfgs/* -type d -maxdepth 0 2>/dev/null)
+if [ -n "${NDPI_TEST_CFGS}" ]; then
+    SELECTED_CONFIGS=""
+    for c in ${NDPI_TEST_CFGS}; do
+        if [ ! -d "./cfgs/$c" ]; then
+            echo "Unknown configuration \"$c\""
+            exit 1
+        fi
+        SELECTED_CONFIGS="$SELECTED_CONFIGS ./cfgs/$c"
+    done
+    CONFIGS=$(echo $SELECTED_CONFIGS | tr ' ' '\n')
+fi
 
 if [ $PARALLEL_CONFIGS -eq 1 ]; then
     # Run configurations in parallel
