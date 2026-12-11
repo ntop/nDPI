@@ -113,6 +113,7 @@ DEPFLAGS = -MMD -MP -MT $@ -MF $(@:.o=.d)
 -include $(wildcard *.d)
 
 $(NDPI_LIB_STATIC): $(OBJECTS)
+	   $(RM) $@
 	   $(AR) rc $@ $(OBJECTS)
 	   $(RANLIB) $@      
 
