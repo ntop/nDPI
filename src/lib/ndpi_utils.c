@@ -1669,6 +1669,18 @@ void ndpi_ssh_serialize_csv(ndpi_serializer *serializer,
 /* ********************************** */
 
 /* NOTE: serializer must have been already initialized */
+static void ftp_mail2json(ndpi_serializer *serializer,
+                          struct ndpi_flow_struct *flow,
+                          const char *block_name) {
+  ndpi_serialize_start_of_block(serializer, block_name);
+  ndpi_serialize_string_string(serializer,  "user", flow->metadata.l4.tcp.ftp_imap_pop_smtp.username);
+  ndpi_serialize_string_string(serializer,  "password", flow->metadata.l4.tcp.ftp_imap_pop_smtp.password);
+  ndpi_serialize_string_uint32(serializer,  "auth_failed", flow->metadata.l4.tcp.ftp_imap_pop_smtp.auth_failed);
+  ndpi_serialize_end_of_block(serializer);
+}
+
+/* ********************************** */
+
 int ndpi_dpi2json(struct ndpi_detection_module_struct *ndpi_struct,
 		  struct ndpi_flow_struct *flow,
 		  ndpi_protocol l7_protocol,
@@ -1910,38 +1922,19 @@ int ndpi_dpi2json(struct ndpi_detection_module_struct *ndpi_struct,
     break;
 
   case NDPI_PROTOCOL_MAIL_IMAP:
-    ndpi_serialize_start_of_block(serializer, "imap");
-    ndpi_serialize_string_string(serializer,  "user", flow->metadata.l4.tcp.ftp_imap_pop_smtp.username);
-    ndpi_serialize_string_string(serializer,  "password", flow->metadata.l4.tcp.ftp_imap_pop_smtp.password);
-    ndpi_serialize_string_uint32(serializer, "auth_failed",
-                                 flow->metadata.l4.tcp.ftp_imap_pop_smtp.auth_failed);
-    ndpi_serialize_end_of_block(serializer);
+    ftp_mail2json(serializer, flow, "imap");
     break;
 
   case NDPI_PROTOCOL_MAIL_POP:
-    ndpi_serialize_start_of_block(serializer, "pop");
-    ndpi_serialize_string_string(serializer,  "user", flow->metadata.l4.tcp.ftp_imap_pop_smtp.username);
-    ndpi_serialize_string_string(serializer,  "password", flow->metadata.l4.tcp.ftp_imap_pop_smtp.password);
-    ndpi_serialize_string_uint32(serializer, "auth_failed",
-                                 flow->metadata.l4.tcp.ftp_imap_pop_smtp.auth_failed);
-    ndpi_serialize_end_of_block(serializer);
+    ftp_mail2json(serializer, flow, "pop");
     break;
 
   case NDPI_PROTOCOL_MAIL_SMTP:
-    ndpi_serialize_start_of_block(serializer, "smtp");
-    ndpi_serialize_string_string(serializer,  "user", flow->metadata.l4.tcp.ftp_imap_pop_smtp.username);
-    ndpi_serialize_string_string(serializer,  "password", flow->metadata.l4.tcp.ftp_imap_pop_smtp.password);
-    ndpi_serialize_string_uint32(serializer, "auth_failed",
-                                 flow->metadata.l4.tcp.ftp_imap_pop_smtp.auth_failed);
-    ndpi_serialize_end_of_block(serializer);
+    ftp_mail2json(serializer, flow, "smtp");
     break;
 
   case NDPI_PROTOCOL_FTP_CONTROL:
-    ndpi_serialize_start_of_block(serializer, "ftp");
-    ndpi_serialize_string_string(serializer,  "user", flow->metadata.l4.tcp.ftp_imap_pop_smtp.username);
-    ndpi_serialize_string_string(serializer,  "password", flow->metadata.l4.tcp.ftp_imap_pop_smtp.password);
-    ndpi_serialize_string_uint32(serializer,  "auth_failed", flow->metadata.l4.tcp.ftp_imap_pop_smtp.auth_failed);
-    ndpi_serialize_end_of_block(serializer);
+    ftp_mail2json(serializer, flow, "ftp");
     break;
 
   case NDPI_PROTOCOL_MIKROTIK:
@@ -2139,6 +2132,16 @@ int ndpi_dpi2json(struct ndpi_detection_module_struct *ndpi_struct,
     break;
 
   case NDPI_PROTOCOL_TLS:
+    /* Opportunistic TLS (i.e. SMTP.TLS.SMTPS): metadata of the plain protocol, too */
+    if(ndpi_stack_contains(&flow->core.protocol_stack, NDPI_PROTOCOL_MAIL_SMTP))
+      ftp_mail2json(serializer, flow, "smtp");
+    else if(ndpi_stack_contains(&flow->core.protocol_stack, NDPI_PROTOCOL_MAIL_IMAP))
+      ftp_mail2json(serializer, flow, "imap");
+    else if(ndpi_stack_contains(&flow->core.protocol_stack, NDPI_PROTOCOL_MAIL_POP))
+      ftp_mail2json(serializer, flow, "pop");
+    else if(ndpi_stack_contains(&flow->core.protocol_stack, NDPI_PROTOCOL_FTP_CONTROL))
+      ftp_mail2json(serializer, flow, "ftp");
+
     ndpi_tls2json(ndpi_struct, serializer, flow);
     break;
 
@@ -5349,31 +5352,15 @@ bool ndpi_check_is_numeric_ip(char *host) {
 static u_int16_t ndpi_tls_refine_master_protocol(struct ndpi_detection_module_struct *ndpi_struct,
 						 struct ndpi_flow_struct *flow) {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
-  u_int32_t protocol;
 
-  if(packet->tcp != NULL) {
-    /*
-      In case of TLS there are probably sub-protocols
-      such as IMAPS that can be otherwise detected
-    */
-    u_int16_t sport = ntohs(packet->tcp->source);
-    u_int16_t dport = ntohs(packet->tcp->dest);
+  /*
+    Note that mail/ftp protocols over TLS (i.e. SMTPS/IMAPS/POPS/FTPS)
+    are classified as TLS.<proto>: TLS is always the master protocol
+  */
+  if(packet->tcp != NULL && !flow->metadata.stun.maybe_dtls)
+    return NDPI_PROTOCOL_TLS;
 
-    if(flow->metadata.stun.maybe_dtls)
-      protocol = NDPI_PROTOCOL_DTLS;
-    else if((sport == 465) || (dport == 465) || (sport == 587) || (dport == 587))
-      protocol = NDPI_PROTOCOL_MAIL_SMTPS;
-    else if((sport == 993) || (dport == 993) || (flow->metadata.l4.tcp.mail_imap_starttls))
-      protocol = NDPI_PROTOCOL_MAIL_IMAPS;
-    else if((sport == 995) || (dport == 995))
-      protocol = NDPI_PROTOCOL_MAIL_POPS;
-    else
-      protocol = NDPI_PROTOCOL_TLS;
-  } else {
-      protocol = NDPI_PROTOCOL_DTLS;
-  }
-
-  return protocol;
+  return NDPI_PROTOCOL_DTLS;
 }
 
 /* **************************************** */

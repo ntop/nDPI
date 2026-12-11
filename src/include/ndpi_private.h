@@ -735,6 +735,9 @@ void switch_to_tls(struct ndpi_detection_module_struct *ndpi_struct,
 int is_dtls(const u_int8_t *buf, u_int32_t buf_len, u_int32_t *block_len);
 void switch_extra_dissection_to_tls(struct ndpi_detection_module_struct *ndpi_struct,
 				    struct ndpi_flow_struct *flow);
+void ndpi_set_opportunistic_tls_protocol(struct ndpi_detection_module_struct *ndpi_struct,
+                                         struct ndpi_flow_struct *flow,
+                                         u_int16_t plain_proto, u_int16_t secure_proto);
 void switch_extra_dissection_to_tls_obfuscated_heur(struct ndpi_detection_module_struct* ndpi_struct,
                                                     struct ndpi_flow_struct* flow);
 

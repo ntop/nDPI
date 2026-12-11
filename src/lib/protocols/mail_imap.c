@@ -114,7 +114,8 @@ static void ndpi_search_mail_imap_tcp(struct ndpi_detection_module_struct *ndpi_
       SAFE_INC_IMAP_STAGE(flow);
       if(flow->metadata.l4.tcp.mail_imap_starttls == 1) {
         NDPI_LOG_DBG2(ndpi_struct, "starttls detected\n");
-        imap_set_detected(ndpi_struct, flow, NDPI_PROTOCOL_MAIL_IMAPS);
+        ndpi_set_opportunistic_tls_protocol(ndpi_struct, flow,
+                                            NDPI_PROTOCOL_MAIL_IMAP, NDPI_PROTOCOL_MAIL_IMAPS);
         if(ndpi_struct->cfg.imap_opportunistic_tls_enabled) {
           NDPI_LOG_DBG(ndpi_struct, "Switching to [%d/%d]\n",
                        flow->core.detected_protocol_stack[0], flow->core.detected_protocol_stack[1]);
@@ -188,8 +189,8 @@ static void ndpi_search_mail_imap_tcp(struct ndpi_detection_module_struct *ndpi_
   if((command_start + 12) < packet->payload_packet_len) {
     if(ndpi_memcasecmp(packet->payload + command_start, "AUTHENTICATE", 12) == 0) {
       SAFE_INC_IMAP_STAGE(flow);
-      /* Auth exchange may span several messages; flag as IMAPS since it is encrypted */
-      imap_set_detected(ndpi_struct, flow, NDPI_PROTOCOL_MAIL_IMAPS);
+      /* SASL auth exchange: it is plain IMAP (no TLS) */
+      imap_set_detected(ndpi_struct, flow, NDPI_PROTOCOL_MAIL_IMAP);
       saw_command = 1;
     }
   }

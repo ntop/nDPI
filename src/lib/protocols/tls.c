@@ -85,6 +85,80 @@ static void ndpi_int_tls_add_connection(struct ndpi_detection_module_struct *ndp
 
 /* **************************************** */
 
+static int is_mail_or_ftp_over_tls_proto(u_int16_t proto) {
+  switch(proto) {
+  case NDPI_PROTOCOL_MAIL_SMTPS:
+  case NDPI_PROTOCOL_MAIL_IMAPS:
+  case NDPI_PROTOCOL_MAIL_POPS:
+  case NDPI_PROTOCOL_FTPS:
+    return 1;
+  }
+  return 0;
+}
+
+/* **************************************** */
+
+/*
+  Mail/FTP protocols over TLS are classified as TLS.SMTPS, TLS.IMAPS, TLS.POPS
+  and TLS.FTPS. There is no space for any further sub-classification
+  (via SNI, certificate, JA4, ALPN...): the app protocol must not be overwritten
+*/
+static int is_mail_or_ftp_over_tls(struct ndpi_flow_struct *flow) {
+  return(flow->core.detected_protocol_stack[1] == NDPI_PROTOCOL_TLS &&
+         is_mail_or_ftp_over_tls_proto(flow->core.detected_protocol_stack[0]));
+}
+
+/* **************************************** */
+
+static void tls_check_hostname_without_subclassification(struct ndpi_detection_module_struct *ndpi_struct,
+                                                         struct ndpi_flow_struct *flow,
+                                                         char *name, u_int name_len) {
+  ndpi_protocol_match_result ret_match;
+  ndpi_protocol_category_t category = flow->core.category;
+  ndpi_protocol_breed_t breed = flow->core.breed;
+
+  ndpi_match_host_subprotocol(ndpi_struct, &flow->core, name, name_len, &ret_match,
+                              NDPI_PROTOCOL_TLS, 0 /* Don't update the classification */);
+  /* Category and breed come from the app protocol (i.e. SMTPS) */
+  flow->core.category = category;
+  flow->core.breed = breed;
+}
+
+/* **************************************** */
+
+/* Implicit TLS: mail/ftp protocols identified by their well-known ports */
+static int tls_set_mail_or_ftp_by_port(struct ndpi_detection_module_struct *ndpi_struct,
+                                       struct ndpi_flow_struct *flow) {
+  struct ndpi_packet_struct *packet = &ndpi_struct->packet;
+  u_int16_t sport, dport, proto;
+
+  if(packet->tcp == NULL ||
+     flow->metadata.stun.maybe_dtls ||
+     flow->core.detected_protocol_stack[0] != NDPI_PROTOCOL_UNKNOWN ||
+     flow->core.detected_protocol_stack[1] != NDPI_PROTOCOL_UNKNOWN)
+    return 0;
+
+  sport = ntohs(packet->tcp->source);
+  dport = ntohs(packet->tcp->dest);
+
+  if(sport == 465 || dport == 465)
+    proto = NDPI_PROTOCOL_MAIL_SMTPS;
+  else if(sport == 993 || dport == 993)
+    proto = NDPI_PROTOCOL_MAIL_IMAPS;
+  else if(sport == 995 || dport == 995)
+    proto = NDPI_PROTOCOL_MAIL_POPS;
+  else if(sport == 990 || dport == 990)
+    proto = NDPI_PROTOCOL_FTPS;
+  else
+    return 0;
+
+  ndpi_set_detected_protocol(ndpi_struct, &flow->core, proto, NDPI_PROTOCOL_TLS, NDPI_CONFIDENCE_DPI);
+  flow->metadata.protos.tls_quic.subprotocol_detected = 1;
+  return 1;
+}
+
+/* **************************************** */
+
 static bool str_contains_digit(char *str) {
   u_int i = 0;
 
@@ -1127,7 +1201,8 @@ void processCertificateElements(struct ndpi_detection_module_struct *ndpi_struct
 
 static void tls_match_ja4(struct ndpi_detection_module_struct *ndpi_struct,
 			  struct ndpi_flow_struct *flow) {
-  if(ndpi_struct->ja4_custom_protos != NULL) {
+  if(ndpi_struct->ja4_custom_protos != NULL &&
+     !is_mail_or_ftp_over_tls(flow)) {
     u_int64_t proto_id;
     ndpi_list *extra_data = NULL;
 
@@ -1380,6 +1455,8 @@ static int processHandshakeTLSBlock(struct ndpi_detection_module_struct *ndpi_st
 
     flow->metadata.protos.tls_quic.client_hello_processed = 1;
     flow->metadata.protos.tls_quic.ch_direction = packet->packet_direction;
+    if(!is_dtls)
+      tls_set_mail_or_ftp_by_port(ndpi_struct, flow); /* Before any sub-classification attempt */
     processClientServerHello(ndpi_struct, flow, 0);
     ndpi_int_tls_add_connection(ndpi_struct, flow);
 
@@ -1399,6 +1476,8 @@ static int processHandshakeTLSBlock(struct ndpi_detection_module_struct *ndpi_st
 
     flow->metadata.protos.tls_quic.server_hello_processed = 1;
     flow->metadata.protos.tls_quic.ch_direction = !packet->packet_direction;
+    if(!is_dtls)
+      tls_set_mail_or_ftp_by_port(ndpi_struct, flow); /* Before any sub-classification attempt */
     processClientServerHello(ndpi_struct, flow, 0);
     ndpi_int_tls_add_connection(ndpi_struct, flow);
 
@@ -2047,6 +2126,26 @@ void switch_extra_dissection_to_tls(struct ndpi_detection_module_struct *ndpi_st
 
 /* **************************************** */
 
+/*
+  Opportunistic TLS (i.e. STARTTLS, AUTH TLS...): the flow is classified as
+  TLS.<secure_proto> (i.e. TLS.SMTPS) and the plain protocol is kept only on
+  the protocol stack (i.e. SMTP.TLS.SMTPS). Any previous sub-classification
+  is dropped
+*/
+void ndpi_set_opportunistic_tls_protocol(struct ndpi_detection_module_struct *ndpi_struct,
+                                         struct ndpi_flow_struct *flow,
+                                         u_int16_t plain_proto, u_int16_t secure_proto)
+{
+  proto_stack_reset(&flow->core.protocol_stack);
+  ndpi_set_detected_protocol(ndpi_struct, &flow->core, plain_proto,
+                             NDPI_PROTOCOL_UNKNOWN, NDPI_CONFIDENCE_DPI);
+  ndpi_set_detected_protocol(ndpi_struct, &flow->core, secure_proto,
+                             NDPI_PROTOCOL_TLS, NDPI_CONFIDENCE_DPI);
+  flow->metadata.protos.tls_quic.subprotocol_detected = 1;
+}
+
+/* **************************************** */
+
 void switch_to_tls(struct ndpi_detection_module_struct *ndpi_struct,
 		   struct ndpi_flow_struct *flow, int first_time)
 {
@@ -2166,9 +2265,10 @@ static void ndpi_int_tls_add_connection(struct ndpi_detection_module_struct *ndp
     return;
   }
 
-  protocol = ndpi_get_master_proto(ndpi_struct, flow);
-
-  ndpi_set_detected_protocol(ndpi_struct, &flow->core, protocol, protocol, NDPI_CONFIDENCE_DPI);
+  if(!tls_set_mail_or_ftp_by_port(ndpi_struct, flow)) {
+    protocol = ndpi_get_master_proto(ndpi_struct, flow);
+    ndpi_set_detected_protocol(ndpi_struct, &flow->core, protocol, protocol, NDPI_CONFIDENCE_DPI);
+  }
   /* We don't want to ovewrite STUN extra dissection, if enabled */
   if(!flow->core.extra_packets_func)
     tlsInitExtraPacketProcessing(ndpi_struct, flow);
@@ -3365,6 +3465,10 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 
 		    if(!is_quic) {
 		      if(ndpi_struct->cfg.tls_subclassification_enabled &&
+		         is_mail_or_ftp_over_tls(flow)) {
+		        /* No sub-classification, but we want the domain-based checks (i.e. risky domains) */
+		        tls_check_hostname_without_subclassification(ndpi_struct, flow, sni, sni_len);
+		      } else if(ndpi_struct->cfg.tls_subclassification_enabled &&
 		         flow->metadata.protos.tls_quic.subprotocol_detected == 0 &&
 		         !flow->core.tls_quic.from_rdp && /* No (other) sub-classification; we will have TLS.RDP anyway */
 		         ndpi_match_hostname_protocol(ndpi_struct, flow, ndpi_get_master_proto(ndpi_struct, flow), sni, sni_len))
@@ -3396,7 +3500,8 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 		      if((sni_len >= 4)
 		         /* Check if it ends in .com or .net */
 		         && ((strcmp(&sni[sni_len-4], ".com") == 0) || (strcmp(&sni[sni_len-4], ".net") == 0))
-		         && (strncmp(sni, "www.", 4) == 0)) /* Starting with www.... */
+		         && (strncmp(sni, "www.", 4) == 0) /* Starting with www.... */
+		         && !is_mail_or_ftp_over_tls(flow))
 		        ndpi_set_detected_protocol(ndpi_struct, &flow->core, NDPI_PROTOCOL_TOR, ndpi_get_master_proto(ndpi_struct, flow), NDPI_CONFIDENCE_DPI);
 		    } else {
 #ifdef DEBUG_TLS
@@ -3840,7 +3945,8 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 		       && (sni_len > 8)
 		       && ((strcmp(&sni[sni_len-4], ".com") == 0) || (strcmp(&sni[sni_len-4], ".net") == 0))
 		       && (strncmp(sni, "www.", 4) == 0) /* Starting with www.... */
-		       && str_contains_digit(&sni[4])) {
+		       && str_contains_digit(&sni[4])
+		       && !is_mail_or_ftp_over_tls(flow)) {
 		      ndpi_set_detected_protocol(ndpi_struct, &flow->core, NDPI_PROTOCOL_TOR, ndpi_get_master_proto(ndpi_struct, flow), NDPI_CONFIDENCE_DPI);
 		    }
 		  }

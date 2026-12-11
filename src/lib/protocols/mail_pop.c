@@ -115,7 +115,9 @@ static void ndpi_search_mail_pop_tcp(struct ndpi_detection_module_struct *ndpi_s
     flow->metadata.l4.tcp.mail_pop_stage += 1;
     if(flow->metadata.l4.tcp.mail_imap_starttls == 1) {
       NDPI_LOG_DBG2(ndpi_struct, "starttls detected\n");
-      pop_set_detected(ndpi_struct, flow, NDPI_PROTOCOL_MAIL_POPS);
+      NDPI_LOG_INFO(ndpi_struct, "mail_pop identified (STLS)\n");
+      ndpi_set_opportunistic_tls_protocol(ndpi_struct, flow,
+                                          NDPI_PROTOCOL_MAIL_POP, NDPI_PROTOCOL_MAIL_POPS);
       if(ndpi_struct->cfg.pop_opportunistic_tls_enabled) {
         NDPI_LOG_DBG(ndpi_struct, "Switching to [%d/%d]\n",
                      flow->core.detected_protocol_stack[0], flow->core.detected_protocol_stack[1]);
