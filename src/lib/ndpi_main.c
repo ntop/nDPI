@@ -8098,16 +8098,19 @@ void ndpi_free_flow_data_protos(struct ndpi_flow_struct* flow) {
 
 void ndpi_free_flow_core_data(struct ndpi_flow_core_struct *core) {
   if(core) {
-    if(core->num_risk_infos) {
+    if(core->risk_infos) {
       u_int i;
 
-      for(i=0; i<core->num_risk_infos; i++) {
+      for(i = 0; i < core->num_risk_infos; i++) {
 	ndpi_free(core->risk_infos[i].info);
 	core->risk_infos[i].info = NULL;
       }
 
-      core->num_risk_infos = 0;
+      ndpi_free(core->risk_infos);
+      core->risk_infos = NULL;
     }
+
+    core->num_risk_infos = 0;
 
     if(core->dcerpc_tcp_reasm) {
       u_int i;
