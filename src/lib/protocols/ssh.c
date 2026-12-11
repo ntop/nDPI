@@ -785,7 +785,7 @@ static void ndpi_search_ssh_tcp(struct ndpi_detection_module_struct *ndpi_struct
 #endif
 
 	if(hassh_buf) {
-	  if(packet->packet_direction == 0 /* client */) {
+	  if(current_pkt_from_client_to_server(ndpi_struct, &flow->core)) {
 	    u_char fingerprint_client[16];
 
 	    len = concat_hash_string(ndpi_struct, flow, packet, hassh_buf, 1 /* client */);
