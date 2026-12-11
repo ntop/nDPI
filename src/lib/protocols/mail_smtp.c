@@ -346,17 +346,8 @@ int ndpi_extra_search_mail_smtp_tcp(struct ndpi_detection_module_struct *ndpi_st
     if(ndpi_struct->cfg.smtp_opportunistic_tls_enabled &&
        packet->payload_packet_len > 3 && memcmp(packet->payload, "220", 3) == 0) {
       rc = 1;
-      if(flow->core.detected_protocol_stack[0] != NDPI_PROTOCOL_UNKNOWN &&
-         flow->core.detected_protocol_stack[0] != NDPI_PROTOCOL_MAIL_SMTP) {
-        ndpi_set_detected_protocol(ndpi_struct, &flow->core,
-                                   flow->core.detected_protocol_stack[0],
-                                   NDPI_PROTOCOL_MAIL_SMTPS, NDPI_CONFIDENCE_DPI);
-        flow->metadata.protos.tls_quic.subprotocol_detected = 1;
-      } else {
-        ndpi_set_detected_protocol(ndpi_struct, &flow->core,
-                                   NDPI_PROTOCOL_MAIL_SMTPS, NDPI_PROTOCOL_UNKNOWN,
-                                   NDPI_CONFIDENCE_DPI);
-      }
+      ndpi_set_opportunistic_tls_protocol(ndpi_struct, flow,
+                                          NDPI_PROTOCOL_MAIL_SMTP, NDPI_PROTOCOL_MAIL_SMTPS);
       NDPI_LOG_DBG(ndpi_struct, "Switching to [%d/%d]\n",
                    flow->core.detected_protocol_stack[0], flow->core.detected_protocol_stack[1]);
       switch_extra_dissection_to_tls(ndpi_struct, flow);
