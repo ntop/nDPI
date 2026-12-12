@@ -6376,11 +6376,17 @@ const char *ndpi_ikev2_dh_name(u_int16_t id) {
     case 24: return "MODP_2048_256";
     case 25: return "ECP_192";
     case 26: return "ECP_224";
+    case 27: return "BRAINPOOL_P224";
     case 28: return "BRAINPOOL_P256";
     case 29: return "BRAINPOOL_P384";
     case 30: return "BRAINPOOL_P512";
     case 31: return "CURVE25519";
     case 32: return "CURVE448";
+    case 33: return "GOST3410_2012_256";
+    case 34: return "GOST3410_2012_512";
+    case 35: return "ML_KEM_512";
+    case 36: return "ML_KEM_768";
+    case 37: return "ML_KEM_1024";
     default: return "UNKNOWN";
   }
 }
