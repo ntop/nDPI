@@ -417,6 +417,11 @@ u_int32_t ndpi_address_cache_restore(struct ndpi_address_cache *cache, char *pat
   if(!fd) return(false);
 
   while(fscanf(fd, "%32s\t%255s\t%u\n", ip, hostname, &epoch) == 3) {
+    /* The dump writes sizeof(ndpi_ip_addr_t) hex characters. A shorter
+       token would leave part of "ip" uninitialized */
+    if(strlen(ip) != sizeof(ndpi_ip_addr_t) * 2)
+      continue;
+
     if(epoch >= epoch_now) { /* Entry not yet expired */
       u_int ttl = epoch-epoch_now;
       ndpi_ip_addr_t addr;

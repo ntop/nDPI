@@ -1497,6 +1497,46 @@ static void hostnameIpCacheTestUnit() {
 
 /* *********************************************** */
 
+static void addressCacheRestoreTestUnit() {
+  struct ndpi_address_cache *cache;
+  char fname[64];
+  FILE *fd;
+  ndpi_ip_addr_t ip;
+  u_int32_t epoch_now = (u_int32_t)time(NULL);
+
+  snprintf(fname, sizeof(fname), "./cache_restore.%u.dump", (unsigned int)getpid());
+
+  fd = fopen(fname, "w");
+  assert(fd != NULL);
+
+  /* Malformed entry: the IP is not 32 hex characters long */
+  fprintf(fd, "0A000001\tbad.local\t%u\n", epoch_now + 60);
+
+  /* Well formed entry */
+  fprintf(fd, "7F000001000000000000000000000000\tgood.local\t%u\n", epoch_now + 60);
+
+  fclose(fd);
+
+  cache = ndpi_init_address_cache(32000);
+  assert(cache);
+
+  /* Only the well formed entry must be restored */
+  assert(ndpi_address_cache_restore(cache, fname, epoch_now) == 1);
+
+  memset(&ip, 0, sizeof(ip));
+  ip.ipv4 = htonl(0x7F000001);
+  assert(ndpi_address_cache_find(cache, ip, epoch_now) != NULL);
+
+  memset(&ip, 0, sizeof(ip));
+  ip.ipv4 = htonl(0x0A000001);
+  assert(ndpi_address_cache_find(cache, ip, epoch_now) == NULL);
+
+  ndpi_term_address_cache(cache);
+  unlink(fname);
+}
+
+/* *********************************************** */
+
 static void domainCacheTestUnit() {
   struct ndpi_address_cache *cache = ndpi_init_address_cache(32000);
   ndpi_ip_addr_t ip;
@@ -2540,6 +2580,7 @@ void run_unit_tests() {
   desUnitStressTest();
   domainCacheTestUnit();
   addressCacheTestUnit();
+  addressCacheRestoreTestUnit();
   hostnameIpCacheTestUnit();
   cryptDecryptUnitTest();
   kdUnitTest();
