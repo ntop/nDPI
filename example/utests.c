@@ -1497,6 +1497,51 @@ static void hostnameIpCacheTestUnit() {
 
 /* *********************************************** */
 
+static void addressCacheRestoreTestUnit() {
+  struct ndpi_address_cache *cache;
+  ndpi_ip_addr_t ip;
+  u_int32_t epoch_now = (u_int32_t)time(NULL);
+  struct ndpi_address_cache_item *item_good, *item_bad;
+  u_int32_t restored;
+  FILE *fd;
+
+  /* tmpfile() does not depend on the current directory being writable and
+     removes the file automatically, even when an assertion fails */
+  fd = tmpfile();
+  assert(fd != NULL);
+
+  /* Malformed entry: the IP is not 32 hex characters long */
+  fprintf(fd, "0A000001\tbad.local\t%u\n", epoch_now + 60);
+
+  /* Well formed entry */
+  fprintf(fd, "7F000001000000000000000000000000\tgood.local\t%u\n", epoch_now + 60);
+
+  fflush(fd);
+  rewind(fd);
+
+  cache = ndpi_init_address_cache(32000);
+  assert(cache != NULL);
+
+  restored = ndpi_address_cache_restore_file(cache, fd, epoch_now);
+
+  memset(&ip, 0, sizeof(ip));
+  ip.ipv4 = htonl(0x7F000001);
+  item_good = ndpi_address_cache_find(cache, ip, epoch_now);
+
+  memset(&ip, 0, sizeof(ip));
+  ip.ipv4 = htonl(0x0A000001);
+  item_bad = ndpi_address_cache_find(cache, ip, epoch_now);
+
+  assert(restored == 1);
+  assert(item_good != NULL);
+  assert(item_bad == NULL);
+
+  ndpi_term_address_cache(cache);
+  fclose(fd); /* Removes the temporary file */
+}
+
+/* *********************************************** */
+
 static void domainCacheTestUnit() {
   struct ndpi_address_cache *cache = ndpi_init_address_cache(32000);
   ndpi_ip_addr_t ip;
@@ -2540,6 +2585,7 @@ void run_unit_tests() {
   desUnitStressTest();
   domainCacheTestUnit();
   addressCacheTestUnit();
+  addressCacheRestoreTestUnit();
   hostnameIpCacheTestUnit();
   cryptDecryptUnitTest();
   kdUnitTest();

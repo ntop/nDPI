@@ -409,14 +409,16 @@ bool ndpi_address_cache_dump(struct ndpi_address_cache *cache,
 /* ***************************************************** */
 
 /* Return the number of items restored */
-u_int32_t ndpi_address_cache_restore(struct ndpi_address_cache *cache, char *path, u_int32_t epoch_now) {
-  FILE *fd = fopen(path,  "r");
+u_int32_t ndpi_address_cache_restore_file(struct ndpi_address_cache *cache, FILE *fd, u_int32_t epoch_now) {
   char ip[33], hostname[256];
   u_int32_t epoch, num_added = 0;
 
-  if(!fd) return(false);
-
   while(fscanf(fd, "%32s\t%255s\t%u\n", ip, hostname, &epoch) == 3) {
+    /* The dump writes sizeof(ndpi_ip_addr_t) hex characters. A shorter
+       token would leave part of "ip" uninitialized */
+    if(strlen(ip) != sizeof(ndpi_ip_addr_t) * 2)
+      continue;
+
     if(epoch >= epoch_now) { /* Entry not yet expired */
       u_int ttl = epoch-epoch_now;
       ndpi_ip_addr_t addr;
@@ -434,6 +436,20 @@ u_int32_t ndpi_address_cache_restore(struct ndpi_address_cache *cache, char *pat
 	num_added++;
     }
   }
+
+
+  return(num_added);
+}
+
+/* ***************************************************** */
+
+u_int32_t ndpi_address_cache_restore(struct ndpi_address_cache *cache, char *path, u_int32_t epoch_now) {
+  FILE *fd = fopen(path, "r");
+  u_int32_t num_added;
+
+  if(!fd) return(false);
+
+  num_added = ndpi_address_cache_restore_file(cache, fd, epoch_now);
 
   fclose(fd);
 
