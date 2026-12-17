@@ -1435,6 +1435,68 @@ static void domainSearchUnitTest2() {
 
 /* *********************************************** */
 
+static void addressCacheTestUnit() {
+  struct ndpi_detection_module_struct *ndpi_str = ndpi_init_detection_module(NULL, NDPI_LICENSE_NOT_FOR_PROFIT_LGPL);
+  ndpi_ip_addr_t a, b, c;
+
+  assert(ndpi_str);
+  assert(ndpi_set_config(ndpi_str, NULL, "dpi.address_cache_size", "2") == NDPI_CFG_OK);
+
+  memset(&a, 0, sizeof(a)), a.ipv4 = htonl(0x01010101);
+  memset(&b, 0, sizeof(b)), b.ipv4 = htonl(0x02020202);
+  memset(&c, 0, sizeof(c)), c.ipv4 = htonl(0x03030303);
+
+  /* Updating an entry must not consume a new slot */
+  assert(ndpi_cache_address(ndpi_str, a, (char *)"host-a", 100 /* now */, 10 /* ttl */) == true);
+  assert(ndpi_cache_address(ndpi_str, a, (char *)"host-a-2", 100, 10) == true);
+
+  /* Still one free slot: the second host must fit */
+  assert(ndpi_cache_address(ndpi_str, b, (char *)"host-b", 100, 10) == true);
+
+  /* Cache is full: the third host must not fit */
+  assert(ndpi_cache_address(ndpi_str, c, (char *)"host-c", 100, 10) == false);
+
+  /* Nothing is expired at t=50: both entries must be kept */
+  assert(ndpi_cache_address_flush_expired(ndpi_str, 50) == 0);
+  assert(ndpi_cache_address_find(ndpi_str, a) != NULL);
+  assert(ndpi_cache_address_find(ndpi_str, b) != NULL);
+
+  /* Both entries expire at t=110: the flush must purge them */
+  assert(ndpi_cache_address_flush_expired(ndpi_str, 1000) == 2);
+  assert(ndpi_cache_address_find(ndpi_str, a) == NULL);
+  assert(ndpi_cache_address_find(ndpi_str, b) == NULL);
+
+  /* There is room again after the purge */
+  assert(ndpi_cache_address(ndpi_str, c, (char *)"host-c", 1000, 10) == true);
+
+  ndpi_exit_detection_module(ndpi_str);
+}
+
+/* *********************************************** */
+
+static void hostnameIpCacheTestUnit() {
+  struct ndpi_detection_module_struct *ndpi_str = ndpi_init_detection_module(NULL, NDPI_LICENSE_NOT_FOR_PROFIT_LGPL);
+  ndpi_ip_addr_t ip;
+
+  assert(ndpi_str);
+
+  memset(&ip, 0, sizeof(ip)), ip.ipv4 = htonl(0x0A000001);
+
+  /* This is what the DNS dissector adds */
+  assert(ndpi_cache_hostname_ip(ndpi_str, &ip, (char *)"host.example.com") == true);
+  assert(ndpi_cache_find_hostname_ip(ndpi_str, &ip, (char *)"host.example.com") == true);
+
+  /* Same name with the port: the port is stripped, so it must be found */
+  assert(ndpi_cache_find_hostname_ip(ndpi_str, &ip, (char *)"host.example.com:8080") == true);
+
+  /* Different name for the same IP: must not match */
+  assert(ndpi_cache_find_hostname_ip(ndpi_str, &ip, (char *)"another-host:8081") == false);
+
+  ndpi_exit_detection_module(ndpi_str);
+}
+
+/* *********************************************** */
+
 static void domainCacheTestUnit() {
   struct ndpi_address_cache *cache = ndpi_init_address_cache(32000);
   ndpi_ip_addr_t ip;
@@ -2477,6 +2539,8 @@ void run_unit_tests() {
   hwUnitTest3();
   desUnitStressTest();
   domainCacheTestUnit();
+  addressCacheTestUnit();
+  hostnameIpCacheTestUnit();
   cryptDecryptUnitTest();
   kdUnitTest();
   /* We want the same results, with and without the public suffix list */
