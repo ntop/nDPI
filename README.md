@@ -5,10 +5,16 @@
 
 ## What is nDPI ?
 
-nDPI® is an open source library for deep-packet inspection. Some dissectors (e.g. TLS and DNS) are released
-under a dual-license while the rest of the library is LGPLv3: please refer to [README.license](README.license.md) for more information.
+nDPI® is an open source library for deep-packet inspection. Some dissectors are [dual licensed](https://www.ntop.org/announcing-ndpi-dual-license-change/). See the [licensing terms](README.license.md) for details. For commercial use of these dissectors, [request an evaluation or commercial license](https://www.ntop.org/ndpi-license-request/).
 
 A generic FAQ about nDPI is available [here](https://github.com/ntop/nDPI/blob/dev/doc/FAQ.rst)
+
+### The nDPI Ecosystem
+
+In addition to the nDPI® library there are several ready-to-use components that complement it
+- [1/10/40/100 Gbit Network probes](https://www.ntop.org/products/netflow-probes/)
+- [Network Visibility](https://www.ntop.org/network-visibility-monitoring/)
+- [Application Traffic Blocking, Shaping, and Prioritization](https://www.ntop.org/products/traffic-analysis/nedge-lite/)
 
 ### How To Compile nDPI
 
@@ -135,3 +141,16 @@ nDPI is a registered trademark in the US and EU.
 [ntopng_logo]: https://camo.githubusercontent.com/0f789abcef232035c05e0d2e82afa3cc3be46485/687474703a2f2f7777772e6e746f702e6f72672f77702d636f6e74656e742f75706c6f6164732f323031312f30382f6e746f706e672d69636f6e2d313530783135302e706e67
 
 [ntop_logo]: https://camo.githubusercontent.com/58e2a1ecfff62d8ecc9d74633bd1013f26e06cba/687474703a2f2f7777772e6e746f702e6f72672f77702d636f6e74656e742f75706c6f6164732f323031352f30352f6e746f702e706e67
+
+### Building the User's Guide
+
+The User's Guide is a [VitePress](https://vitepress.dev) project in `doc/` (Markdown pages, same
+URLs as the old Sphinx guide: `/guides/nDPI/<page>.html`). Requires Node 18+ and `make`.
+
+```
+cd doc
+make dist      # build the static site into doc/dist (runs npm install if needed)
+make serve     # build, then serve it at http://localhost:4173/guides/nDPI/   (PORT=8080 make serve)
+```
+
+For live reload while editing a page use `npm run dev` (http://localhost:5173/guides/nDPI/).

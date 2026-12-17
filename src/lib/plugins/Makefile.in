@@ -13,9 +13,18 @@ LDFLAGS=@LDFLAGS@
 #  * dynamic library
 #  * Linux or Mac
 AM_CFLAGS+=-fPIC -DPIC -DNDPI_LIB_COMPILATION -I$(top_srcdir)/src/include -I$(top_builddir)/src/include @NDPI_CFLAGS@ @CUSTOM_NDPI@
-AM_LDFLAGS=-L$(top_builddir)/src/lib @NDPI_LDFLAGS@
+AM_LDFLAGS=@NDPI_LDFLAGS@
+# After the user's LDFLAGS, to override any "-z defs" there
+PLUGINS_LDFLAGS=@PLUGINS_LDFLAGS@
+LIBS=@ADDITIONAL_LIBS@ @LIBS@
+PLUGINS_LINK_LIBNDPI=@PLUGINS_LINK_LIBNDPI@
+# Plugins are usually not linked with libndpi: they use the symbols provided
+# by the application loading them (see PLUGINS_LINK_LIBNDPI in configure.ac)
+ifeq ($(PLUGINS_LINK_LIBNDPI),1)
+AM_LDFLAGS+=-L$(top_builddir)/src/lib
 LIBNDPI_DEP=$(top_builddir)/src/lib/libndpi.so
-LIBS=-lndpi @ADDITIONAL_LIBS@ @LIBS@
+LIBS:=-lndpi $(LIBS)
+endif
 PREFIX?=@prefix@
 
 DEPFLAGS = -MMD -MP -MT $@ -MF $(@:.o=.d)
@@ -23,7 +32,7 @@ DEPFLAGS = -MMD -MP -MT $@ -MF $(@:.o=.d)
 all: myproto_plugin.so
 
 myproto_plugin.so: myproto_plugin.o $(LIBNDPI_DEP)
-	$(CC) $(AM_CFLAGS) $(CFLAGS) -shared $(AM_LDFLAGS) $(LDFLAGS) $< $(LIBS) -o $@
+	$(CC) $(AM_CFLAGS) $(CFLAGS) -shared $(AM_LDFLAGS) $(LDFLAGS) $(PLUGINS_LDFLAGS) $< $(LIBS) -o $@
 
 %.o: %.c Makefile
 	$(CC) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) $(DEPFLAGS) -c $< -o $@

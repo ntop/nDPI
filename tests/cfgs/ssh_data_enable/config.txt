@@ -1,1 +1,0 @@
---cfg=ssh,metadata.ssh_data,enable

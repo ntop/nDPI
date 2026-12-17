@@ -31,6 +31,9 @@
 #ifndef MBEDTLS_GCM_H
 #define MBEDTLS_GCM_H
 
+/* nDPI: rename the global symbols (see gcrypt_light_names.h) */
+#include "../gcrypt_light_names.h"
+
 
 
 

@@ -178,6 +178,25 @@ jobs:
           NDPI_FORCE_PARALLEL_UTESTS=1 NDPI_FORCE_PARALLEL_CONFIGS=1 NDPI_SKIP_PARALLEL_BAR=1 ./tests/do.sh
           ./tests/do-unit.sh
           ./tests/do-dga.sh
+      - name: Test that plugins use the same nDPI instance of ndpiReader
+        if: runner.os == 'Linux'
+        run: |
+          # ndpiReader is linked with the static library and the plugins are not
+          # linked with libndpi: all the plugin calls into nDPI must bind to
+          # ndpiReader itself, and libndpi.so must never be loaded
+          cd tests/cfgs/default/pcap
+          env -u LD_LIBRARY_PATH LD_DEBUG=bindings ../../../../example/ndpiReader --plugins-dir=../../../../src/lib/plugins -i plugin.pcapng -v 1 2> /tmp/bindings.txt > /tmp/plugin.txt
+          grep -E "^[[:space:]]+myproto +packets" /tmp/plugin.txt
+          grep -E "binding file [^ ]*myproto_plugin.so .* normal symbol .ndpi_" /tmp/bindings.txt > /tmp/plugin_bindings.txt
+          test -s /tmp/plugin_bindings.txt
+          if grep -v -E " to [^ ]*/ndpiReader \[" /tmp/plugin_bindings.txt; then
+            echo "::error::Plugin bound to another copy of the nDPI library"
+            exit 1
+          fi
+          if grep -m 1 "libndpi.so" /tmp/bindings.txt; then
+            echo "::error::libndpi.so loaded by ndpiReader linked with the static library"
+            exit 1
+          fi
 
   test-windows:
     name: ${{ matrix.os }} (msys2)
@@ -195,9 +214,9 @@ jobs:
       - name: Install Windows msys2 prerequisites
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
-          install: git mingw-w64-x86_64-toolchain mingw-w64-x86_64-pkgconf automake1.16 automake-wrapper autoconf libtool make mingw-w64-x86_64-json-c mingw-w64-x86_64-crt-git mingw-w64-x86_64-pcre mingw-w64-x86_64-libpcap parallel
+          install: git mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-pkgconf automake1.16 automake-wrapper autoconf libtool make mingw-w64-ucrt-x86_64-json-c mingw-w64-ucrt-x86_64-crt-git mingw-w64-ucrt-x86_64-pcre mingw-w64-ucrt-x86_64-libpcap parallel
       - name: Configure nDPI on Windows msys2
         run: |
           msys2 -c './autogen.sh && ./configure --enable-option-checking=fatal --enable-debug-messages --disable-npcap'

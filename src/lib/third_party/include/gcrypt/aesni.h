@@ -25,6 +25,9 @@
 #ifndef MBEDTLS_AESNI_H
 #define MBEDTLS_AESNI_H
 
+/* nDPI: rename the global symbols (see gcrypt_light_names.h) */
+#include "../gcrypt_light_names.h"
+
 
 
 #define MBEDTLS_AESNI_AES      0x02000000u

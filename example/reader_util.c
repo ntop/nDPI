@@ -1729,6 +1729,10 @@ void process_ndpi_collected_info(struct ndpi_workflow * workflow, struct ndpi_fl
     ndpi_snprintf(flow->ssh_tls.tlsfp_client, sizeof(flow->ssh_tls.tlsfp_client), "%s",
 	     flow->ndpi_flow->metadata.protos.tls_quic.tlsfp_client);
 
+    memcpy(flow->tlsf_client, flow->ndpi_flow->metadata.ndpi.tlsf_client, sizeof(flow->tlsf_client));
+    memcpy(flow->tlsf_server, flow->ndpi_flow->metadata.ndpi.tlsf_server, sizeof(flow->tlsf_server));
+    memcpy(flow->tlsf_cs, flow->ndpi_flow->metadata.ndpi.tlsf_cs, sizeof(flow->tlsf_cs));
+
     if(flow->ndpi_flow->metadata.ndpi.client_fingerprint)
       flow->ndpi_client_fingerprint = ndpi_strdup(flow->ndpi_flow->metadata.ndpi.client_fingerprint);
 
@@ -1742,6 +1746,8 @@ void process_ndpi_collected_info(struct ndpi_workflow * workflow, struct ndpi_fl
 	          flow->ndpi_flow->metadata.protos.tls_quic.ja3_server);
     flow->ssh_tls.server_unsafe_cipher = flow->ndpi_flow->metadata.protos.tls_quic.server_unsafe_cipher;
     flow->ssh_tls.server_cipher = flow->ndpi_flow->metadata.protos.tls_quic.server_cipher;
+    flow->ssh_tls.key_exchange_group = flow->ndpi_flow->metadata.protos.tls_quic.key_exchange_group;
+    flow->ssh_tls.key_exchange_signature = flow->ndpi_flow->metadata.protos.tls_quic.signature_algorithms;
 
     if(flow->ndpi_flow->metadata.protos.tls_quic.fingerprint_set) {
       memcpy(flow->ssh_tls.sha1_cert_fingerprint,
@@ -1820,7 +1826,8 @@ void process_ndpi_collected_info(struct ndpi_workflow * workflow, struct ndpi_fl
 
   flow->multimedia_flow_types |= flow->ndpi_flow->metadata.flow_multimedia_types;
 
-  if(flow->ndpi_flow->metadata.l4.tcp.fingerprint) {
+  if(flow->ndpi_flow->core.l4_proto == IPPROTO_TCP &&
+     flow->ndpi_flow->metadata.l4.tcp.fingerprint) {
     char buf[128];
 
     snprintf(buf, sizeof(buf), "%s/%s", flow->ndpi_flow->metadata.l4.tcp.fingerprint,

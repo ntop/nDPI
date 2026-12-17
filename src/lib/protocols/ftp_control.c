@@ -227,9 +227,8 @@ static void ndpi_check_ftp_control(struct ndpi_detection_module_struct *ndpi_str
 	flow->core.host_server_name = NULL;
       }
       
-      ndpi_set_detected_protocol(ndpi_struct, &flow->core,
-                                 NDPI_PROTOCOL_FTPS, NDPI_PROTOCOL_UNKNOWN,
-                                 NDPI_CONFIDENCE_DPI);
+      ndpi_set_opportunistic_tls_protocol(ndpi_struct, flow,
+                                          NDPI_PROTOCOL_FTP_CONTROL, NDPI_PROTOCOL_FTPS);
       NDPI_LOG_DBG(ndpi_struct, "Switching to [%d/%d]\n",
                    flow->core.detected_protocol_stack[0],
                    flow->core.detected_protocol_stack[1]);
