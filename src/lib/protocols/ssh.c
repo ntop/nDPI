@@ -178,6 +178,132 @@ static char* ssh_negotiate_algorithm(const char *client_list, const char *server
   return NULL;
 }
 
+/* Recognize only classical methods registered in the IANA SSH KEX registry. */
+static int ssh_is_classical_kex(const char *method) {
+  static const char *const classical_methods[] = {
+    "diffie-hellman-group-exchange-sha1",
+    "diffie-hellman-group-exchange-sha256",
+    "diffie-hellman-group1-sha1",
+    "diffie-hellman-group14-sha1",
+    "diffie-hellman-group14-sha256",
+    "diffie-hellman-group15-sha512",
+    "diffie-hellman-group16-sha512",
+    "diffie-hellman-group17-sha512",
+    "diffie-hellman-group18-sha512",
+    "ecmqv-sha2",
+    "curve25519-sha256",
+    "curve448-sha512",
+    "ecdh-sha2-nistp256",
+    "ecdh-sha2-nistp384",
+    "ecdh-sha2-nistp521",
+    "rsa1024-sha1",
+    "rsa2048-sha256",
+    NULL
+  };
+  static const char *const classical_prefixes[] = {
+    /* IANA registers these wildcard families; the general gss- prefix is reserved. */
+    "ecdh-sha2-",
+    "gss-group1-sha1-",
+    "gss-group14-sha1-",
+    "gss-gex-sha1-",
+    "gss-group14-sha256-",
+    "gss-group15-sha512-",
+    "gss-group16-sha512-",
+    "gss-group17-sha512-",
+    "gss-group18-sha512-",
+    "gss-nistp256-sha256-",
+    "gss-nistp384-sha384-",
+    "gss-nistp521-sha512-",
+    "gss-curve25519-sha256-",
+    "gss-curve448-sha512-",
+    NULL
+  };
+  u_int i;
+
+  if(!method || !*method)
+    return(0);
+  if(strchr(method, '@'))
+    return(0);
+
+  for(i = 0; classical_methods[i] != NULL; i++)
+    if(strcmp(method, classical_methods[i]) == 0)
+      return(1);
+  for(i = 0; classical_prefixes[i] != NULL; i++)
+    if(strncmp(method, classical_prefixes[i], strlen(classical_prefixes[i])) == 0 &&
+       method[strlen(classical_prefixes[i])] != '\0')
+      return(1);
+
+  return(0);
+}
+
+/* Pair the two KEXINIT lists before inspecting the actual negotiated method. */
+static void ssh_check_negotiated_kex(struct ndpi_detection_module_struct *ndpi_struct,
+                                     struct ndpi_flow_struct *flow,
+                                     const char *algorithms, u_int algorithms_len,
+                                     u_int8_t is_client) {
+  char *current_list, *negotiated;
+  const char *client_list, *server_list;
+  char risk_info[128];
+
+  if(!algorithms || algorithms_len == 0)
+    return;
+  if(memchr(algorithms, '\0', algorithms_len))
+    return;
+
+  current_list = (char*)ndpi_malloc(algorithms_len + 1);
+  if(!current_list)
+    return;
+  memcpy(current_list, algorithms, algorithms_len);
+  current_list[algorithms_len] = '\0';
+
+  if(flow->metadata.protos.ssh.pending_kex_algorithms &&
+     flow->metadata.protos.ssh.pending_kex_is_client == is_client) {
+    ndpi_free(flow->metadata.protos.ssh.pending_kex_algorithms);
+    flow->metadata.protos.ssh.pending_kex_algorithms = NULL;
+  }
+
+  if(!flow->metadata.protos.ssh.pending_kex_algorithms) {
+    flow->metadata.protos.ssh.pending_kex_algorithms = current_list;
+    flow->metadata.protos.ssh.pending_kex_is_client = is_client;
+    return;
+  }
+
+  client_list = is_client ? current_list : flow->metadata.protos.ssh.pending_kex_algorithms;
+  server_list = is_client ? flow->metadata.protos.ssh.pending_kex_algorithms : current_list;
+  negotiated = ssh_negotiate_algorithm(client_list, server_list);
+
+  if(negotiated && ssh_is_classical_kex(negotiated)) {
+    snprintf(risk_info, sizeof(risk_info), "SSH negotiated non-PQ KEX: %s", negotiated);
+    ndpi_set_risk(ndpi_struct, &flow->core, NDPI_NON_PQC, risk_info);
+  }
+
+  if(negotiated)
+    ndpi_free(negotiated);
+  ndpi_free(current_list);
+  ndpi_free(flow->metadata.protos.ssh.pending_kex_algorithms);
+  flow->metadata.protos.ssh.pending_kex_algorithms = NULL;
+}
+
+static void ssh_process_kexinit(struct ndpi_detection_module_struct *ndpi_struct,
+                                struct ndpi_flow_struct *flow,
+                                struct ndpi_packet_struct *packet,
+                                u_int8_t is_client) {
+  const u_int32_t kex_list_offset = 22;
+  u_int32_t kex_list_len;
+
+  if(packet->payload_packet_len < kex_list_offset + sizeof(u_int32_t))
+    return;
+
+  kex_list_len = ntohl(get_u_int32_t(packet->payload, kex_list_offset));
+  if(kex_list_len == 0 ||
+     kex_list_len > packet->payload_packet_len - kex_list_offset - sizeof(u_int32_t))
+    return;
+
+  ssh_check_negotiated_kex(ndpi_struct, flow,
+                           (const char *)&packet->payload[kex_list_offset + sizeof(u_int32_t)],
+                           kex_list_len, is_client);
+}
+
 /* ************************************************************************ */
 
 static void ssh_analyse_cipher(struct ndpi_detection_module_struct *ndpi_struct,
@@ -776,6 +902,9 @@ static void ndpi_search_ssh_tcp(struct ndpi_detection_module_struct *ndpi_struct
     msgcode = *(packet->payload + 5);
     
     if(msgcode == 20 /* key exchange init */) {
+      ssh_process_kexinit(ndpi_struct, flow, packet,
+                          current_pkt_from_client_to_server(ndpi_struct, &flow->core));
+
       if(ndpi_struct->cfg.ssh_hassh_fingerprint_enabled || ndpi_struct->cfg.ssh_hassh_data_enabled) {
 	char *hassh_buf = ndpi_calloc(packet->payload_packet_len, sizeof(char));
 	u_int i, len;
