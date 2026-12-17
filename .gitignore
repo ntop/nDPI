@@ -219,6 +219,7 @@
 /src/lib/libndpi-*.dll
 /src/lib/libndpi.4
 /src/lib/libndpi.a
+/src/lib/libndpi.dynlist
 /src/lib/libndpi.so*
 /src/lib/protocols/.deps/
 /src/lib/third_party/src/.deps/

@@ -2662,6 +2662,10 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
     if(flow->ndpi_server_fingerprint)
       fprintf(out, "[nDPI Srv Fingerprint: %s]", flow->ndpi_server_fingerprint);
 
+    if(flow->tlsf_client[0] != '\0') fprintf(out, "[TLSF-C: %s]", flow->tlsf_client);
+    if(flow->tlsf_server[0] != '\0') fprintf(out, "[TLSF-S: %s]", flow->tlsf_server);
+    if(flow->tlsf_cs[0] != '\0')     fprintf(out, "[TLSF-CS: %s]", flow->tlsf_cs);
+
     if(flow->tcp_fingerprint) {
       fprintf(out, "[TCP Fingerprint: %s][MSS: %u]", flow->tcp_fingerprint, flow->tcp_mss);
 
@@ -2731,6 +2735,18 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
     char unknown_cipher[8];
     if(flow->ssh_tls.server_cipher != '\0')
       fprintf(out, "[Cipher: %s]", ndpi_cipher2str(flow->ssh_tls.server_cipher, unknown_cipher));
+
+    if(flow->ssh_tls.key_exchange_group != 0) {
+      char unknown_group[8];
+
+      fprintf(out, "[Key Exchange Group: %s]", ndpi_tls_supported_groups2str(flow->ssh_tls.key_exchange_group, unknown_group));
+    }
+
+    if(flow->ssh_tls.key_exchange_signature != 0) {
+      char unknown_algo[8];
+
+      fprintf(out, "[Key Exchange Signature: %s]", ndpi_tls_signature_algo2str(flow->ssh_tls.key_exchange_signature, unknown_algo));
+    }
 
     if(flow->bittorent_hash != NULL) fprintf(out, "[BT Hash: %s]", flow->bittorent_hash);
     if(flow->dhcp_fingerprint != NULL) fprintf(out, "[DHCP Fingerprint: %s]", flow->dhcp_fingerprint);

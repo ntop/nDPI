@@ -1461,6 +1461,14 @@ typedef enum {
    ndpi_cipher_insecure = NDPI_CIPHER_INSECURE
 } ndpi_cipher_weakness;
 
+/* Post-quantum level of a key exchange: the order matters (a higher level is stronger) */
+typedef enum {
+  NDPI_KEX_LEVEL_UNKNOWN = 0, /* Not seen or not classified */
+  NDPI_KEX_LEVEL_CLASSICAL,   /* Breakable by a quantum computer (e.g. ECDHE, DH) */
+  NDPI_KEX_LEVEL_HYBRID,      /* Classical + post-quantum (e.g. X25519MLKEM768) */
+  NDPI_KEX_LEVEL_PQ           /* Post-quantum only (e.g. MLKEM768) */
+} ndpi_kex_level;
+
 #define MAX_NUM_TLS_SIGNATURE_ALGORITHMS 16
 #define MAX_NUM_DNS_RSP_ADDRESSES         8
 
@@ -1647,6 +1655,7 @@ typedef struct {
   u_int16_t num_key_share_groups, key_share_group[MAX_NUM_JA];
   char signature_algorithms_str[MAX_JA_STRLEN], alpn[MAX_JA_STRLEN];
   char alpn_original_last;  /* Store original last character before null terminator */
+  u_int8_t grease_flags;    /* TLSF-C: 0x01 ciphers, 0x02 extensions, 0x04 groups had GREASE (removed above) */
 } ndpi_tls_client_info;
 
 typedef struct {
@@ -1825,9 +1834,11 @@ struct ndpi_flow_tls_quic_metadata_struct {
   char ja3_server[33], ja4_client[37], ja4_ndpi_client[37], *ja4_client_raw;
   char tlsfp_client[50]; /* nDPI TLS client fingerprint */
   u_int16_t server_cipher;
+  u_int16_t key_exchange_group; /* ServerHello key_share (TLS 1.3) or ServerKeyExchange curve (TLS <= 1.2) */
   u_int8_t sha1_certificate_fingerprint[20];
   u_int8_t client_hello_processed:1, ch_direction:1, subprotocol_detected:1,
-    server_hello_processed:1, fingerprint_set:1, webrtc:1;
+    server_hello_processed:1, fingerprint_set:1, webrtc:1,
+    hello_retry_request:1; /* The last ServerHello is a TLS 1.3 HelloRetryRequest: the real one follows */
 
   struct tls_heuristics browser_heuristics;
   u_int16_t ssl_version, server_names_len;
@@ -1864,6 +1875,7 @@ struct ndpi_flow_metadata_struct {
 
   struct {
     char *client_fingerprint, *server_fingerprint;
+    char tlsf_client[36], tlsf_server[9], tlsf_cs[9]; /* TLSF-C, TLSF-S, TLSF-CS (empty if not computed) */
   } ndpi;
 
   /*
@@ -1957,6 +1969,12 @@ struct ndpi_flow_metadata_struct {
       char *negotiated_hostkey_alg;
       char *negotiated_cipher_c2s, *negotiated_cipher_s2c;
       char *negotiated_mac_c2s,    *negotiated_mac_s2c;
+      /* KEXINIT split in multiple TCP segments (e.g. OpenSSH clients): reassembly buffer */
+      /* Server ciphers received before the client ones: negotiated when the client KEXINIT arrives */
+      char *server_cipher_c2s, *server_cipher_s2c;
+      u_int8_t *kexinit_buf;
+      u_int16_t kexinit_len, kexinit_expected;
+      u_int8_t kexinit_dir;
     } ssh;
 
     struct {

@@ -2431,7 +2431,7 @@ static void init_protocol_defaults(struct ndpi_detection_module_struct *ndpi_str
                           ndpi_build_default_ports(ports_a, 0, 0, 0, 0, 0) /* TCP */,
                           ndpi_build_default_ports(ports_b, 0, 0, 0, 0, 0) /* UDP */,
                           0, 0 /* protocol classification cannot change if partial */);
-  ndpi_set_proto_defaults(ndpi_str, 0 /* encrypted */, 0 /* nw proto */, NDPI_PROTOCOL_UNSAFE, NDPI_PROTOCOL_FTPS,
+  ndpi_set_proto_defaults(ndpi_str, 0 /* encrypted */, 1 /* app proto */, NDPI_PROTOCOL_UNSAFE, NDPI_PROTOCOL_FTPS,
                           "FTPS", NDPI_PROTOCOL_CATEGORY_DOWNLOAD_FT, NDPI_PROTOCOL_QOE_CATEGORY_UNSPECIFIED,
                           ndpi_build_default_ports(ports_a, 0, 0, 0, 0, 0) /* TCP */,
                           ndpi_build_default_ports(ports_b, 0, 0, 0, 0, 0) /* UDP */,
@@ -7970,6 +7970,20 @@ void ndpi_free_flow_data_protos(struct ndpi_flow_struct* flow) {
 	flow->metadata.protos.ssh.client_mac_s2c = NULL;
       }
 
+      if(flow->metadata.protos.ssh.server_cipher_c2s) {
+	ndpi_free(flow->metadata.protos.ssh.server_cipher_c2s);
+	flow->metadata.protos.ssh.server_cipher_c2s = NULL;
+      }
+      if(flow->metadata.protos.ssh.server_cipher_s2c) {
+	ndpi_free(flow->metadata.protos.ssh.server_cipher_s2c);
+	flow->metadata.protos.ssh.server_cipher_s2c = NULL;
+      }
+
+      if(flow->metadata.protos.ssh.kexinit_buf) {
+	ndpi_free(flow->metadata.protos.ssh.kexinit_buf);
+	flow->metadata.protos.ssh.kexinit_buf = NULL;
+      }
+
       if(flow->metadata.protos.ssh.negotiated_hostkey_alg) {
 	ndpi_free(flow->metadata.protos.ssh.negotiated_hostkey_alg);
 	flow->metadata.protos.ssh.negotiated_hostkey_alg = NULL;
@@ -9738,6 +9752,8 @@ static void internal_giveup(struct ndpi_detection_module_struct *ndpi_struct,
     ndpi_compute_ndpi_flow_fingerprint(ndpi_struct, flow);
   }
 
+  ndpi_compute_tlsf_cs(ndpi_struct, flow);
+
   if(flow->core.detected_protocol_stack[0] != NDPI_PROTOCOL_UNKNOWN) {
     check_proto_on_non_std_port_risk(ndpi_struct, flow);
   }
@@ -10487,7 +10503,7 @@ static int check_protocol_port_mismatch_exceptions(default_ports_tree_node_t *ex
 
   /*
     STARTTLS: a plaintext mail protocol upgraded to TLS on its own port
-    (e.g. SMTP on 25/587, IMAP on 143, POP3 on 110)
+    (e.g. SMTP on 25/587, IMAP on 143, POP3 on 110, FTP on 21)
   */
   switch(expected_proto->proto_idx) {
   case NDPI_PROTOCOL_MAIL_SMTP:
@@ -10503,6 +10519,10 @@ static int check_protocol_port_mismatch_exceptions(default_ports_tree_node_t *ex
   case NDPI_PROTOCOL_MAIL_POP:
     if(returned_proto->master_protocol == NDPI_PROTOCOL_MAIL_POPS ||
        returned_proto->app_protocol == NDPI_PROTOCOL_MAIL_POPS)
+      return(1);
+    break;
+  case NDPI_PROTOCOL_FTP_CONTROL:
+    if(returned_proto->app_protocol == NDPI_PROTOCOL_FTPS)
       return(1);
     break;
   }
@@ -12116,9 +12136,6 @@ static int category_or_breed_depends_on_master(int proto)
   case NDPI_PROTOCOL_MAIL_POP:
   case NDPI_PROTOCOL_MAIL_SMTP:
   case NDPI_PROTOCOL_MAIL_IMAP:
-  case NDPI_PROTOCOL_MAIL_POPS:
-  case NDPI_PROTOCOL_MAIL_SMTPS:
-  case NDPI_PROTOCOL_MAIL_IMAPS:
   case NDPI_PROTOCOL_DNS:
     return 1;
   }
