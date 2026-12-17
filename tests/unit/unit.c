@@ -609,6 +609,139 @@ int serializeProtoUnitTest(void)
 
 /* *********************************************** */
 
+/*
+  Address cache (DNS answers):
+  - updating an existing entry must not consume a new slot
+  - the maximum number of entries must be enforced
+  - expired entries must be purged, valid ones must be kept
+*/
+int addressCacheUnitTest(void) {
+  struct ndpi_detection_module_struct *module;
+  ndpi_ip_addr_t a, b, c;
+  int rc = 0;
+
+  module = ndpi_init_detection_module(NULL, NDPI_LICENSE_NOT_FOR_PROFIT_LGPL);
+  if(module == NULL) {
+    printf("%s: ERROR: cannot init the detection module\n", __func__);
+    return(-1);
+  }
+
+  if(ndpi_set_config(module, NULL, "dpi.address_cache_size", "2") != NDPI_CFG_OK) {
+    printf("%s: ERROR: cannot set dpi.address_cache_size\n", __func__);
+    ndpi_exit_detection_module(module);
+    return(-1);
+  }
+
+  memset(&a, 0, sizeof(a)), a.ipv4 = htonl(0x01010101);
+  memset(&b, 0, sizeof(b)), b.ipv4 = htonl(0x02020202);
+  memset(&c, 0, sizeof(c)), c.ipv4 = htonl(0x03030303);
+
+  /* The second call updates the entry for "a": it must not use a new slot */
+  if(!ndpi_cache_address(module, a, (char *)"host-a", 100 /* now */, 10 /* ttl */) ||
+     !ndpi_cache_address(module, a, (char *)"host-a-2", 100, 10)) {
+    printf("%s: ERROR: insert/update failed\n", __func__);
+    rc = -1;
+  }
+
+  if(rc == 0 && !ndpi_cache_address(module, b, (char *)"host-b", 100, 10)) {
+    printf("%s: ERROR: update consumed an extra slot\n", __func__);
+    rc = -1;
+  }
+
+  /* Cache is full: the third host must not fit */
+  if(rc == 0 && ndpi_cache_address(module, c, (char *)"host-c", 100, 10)) {
+    printf("%s: ERROR: max_num_entries not enforced\n", __func__);
+    rc = -1;
+  }
+
+  /* Nothing is expired at t=50: both entries must be kept */
+  if(rc == 0 && ndpi_cache_address_flush_expired(module, 50) != 0) {
+    printf("%s: ERROR: valid entries purged\n", __func__);
+    rc = -1;
+  }
+  if(rc == 0 && (ndpi_cache_address_find(module, a) == NULL ||
+                 ndpi_cache_address_find(module, b) == NULL)) {
+    printf("%s: ERROR: valid entry not found\n", __func__);
+    rc = -1;
+  }
+
+  /* Both entries expire at t=110: the flush must purge them */
+  if(rc == 0 && ndpi_cache_address_flush_expired(module, 1000) != 2) {
+    printf("%s: ERROR: expired entries not purged\n", __func__);
+    rc = -1;
+  }
+  if(rc == 0 && (ndpi_cache_address_find(module, a) != NULL ||
+                 ndpi_cache_address_find(module, b) != NULL)) {
+    printf("%s: ERROR: expired entry still present\n", __func__);
+    rc = -1;
+  }
+
+  /* There is room again after the purge */
+  if(rc == 0 && !ndpi_cache_address(module, c, (char *)"host-c", 1000, 10)) {
+    printf("%s: ERROR: insert after purge failed\n", __func__);
+    rc = -1;
+  }
+
+  ndpi_exit_detection_module(module);
+
+  if(rc == 0) printf("%30s                      OK\n", __func__);
+  return(rc);
+}
+
+/* *********************************************** */
+
+/*
+  Hostname/IP cache: the port is stripped from the hostname, but the rest
+  of the name must still be hashed. A ':' must not make every hostname
+  associated to the same IP collide.
+*/
+int hostnameIpCacheUnitTest(void) {
+  struct ndpi_detection_module_struct *module;
+  ndpi_ip_addr_t ip;
+  int rc = 0;
+
+  module = ndpi_init_detection_module(NULL, NDPI_LICENSE_NOT_FOR_PROFIT_LGPL);
+  if(module == NULL) {
+    printf("%s: ERROR: cannot init the detection module\n", __func__);
+    return(-1);
+  }
+
+  memset(&ip, 0, sizeof(ip)), ip.ipv4 = htonl(0x0A000001);
+
+  if(!ndpi_cache_hostname_ip(module, &ip, (char *)"host.example.com") ||
+     !ndpi_cache_find_hostname_ip(module, &ip, (char *)"host.example.com")) {
+    printf("%s: ERROR: add/find failed\n", __func__);
+    rc = -1;
+  }
+
+  if(rc == 0 &&
+     !ndpi_cache_hostname_ip(module, &ip, (char *)"colon-host:8080")) {
+    printf("%s: ERROR: add failed\n", __func__);
+    rc = -1;
+  }
+
+  /* Same IP, different hostname: must not match */
+  if(rc == 0 &&
+     ndpi_cache_find_hostname_ip(module, &ip, (char *)"another-host:8081")) {
+    printf("%s: ERROR: hostname collision with ':'\n", __func__);
+    rc = -1;
+  }
+
+  /* The name it has been added with must be found */
+  if(rc == 0 &&
+     !ndpi_cache_find_hostname_ip(module, &ip, (char *)"colon-host:8080")) {
+    printf("%s: ERROR: added hostname not found\n", __func__);
+    rc = -1;
+  }
+
+  ndpi_exit_detection_module(module);
+
+  if(rc == 0) printf("%30s                      OK\n", __func__);
+  return(rc);
+}
+
+/* *********************************************** */
+
 int main(int argc, char **argv) {
 #ifndef WIN32
   int c;
@@ -656,6 +789,8 @@ int main(int argc, char **argv) {
   if (serializerJsonSmallBufferUnitTest() != 0) return -1;
   if (serializerResetUnitTest() != 0) return -1;
   if (serializeProtoUnitTest() != 0) return -1;
+  if (addressCacheUnitTest() != 0) return -1;
+  if (hostnameIpCacheUnitTest() != 0) return -1;
 
   return 0;
 }

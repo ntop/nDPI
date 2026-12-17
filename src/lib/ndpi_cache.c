@@ -245,8 +245,8 @@ u_int32_t ndpi_address_cache_flush_expired(struct ndpi_address_cache *cache,
     while(root != NULL) {
       struct ndpi_address_cache_item *next = root->next;
 
-      if(root->expire_epoch > epoch_now) {
-	/* Time to purge */
+      if(root->expire_epoch < epoch_now) {
+	/* Entry expired: purge it */
 
 	if(prev == NULL) {
 	  /* Head element */
@@ -325,10 +325,10 @@ bool ndpi_address_cache_insert(struct ndpi_address_cache *cache,
   /* printf("**** %s [%u][ttl: %u]\n", hostname, epoch_now, ttl); */
 
   if(ret == NULL) {
-    if(cache->num_entries == cache->max_num_entries) {
+    if(cache->num_entries >= cache->max_num_entries) {
       ndpi_address_cache_flush_expired(cache, epoch_now);
 
-      if(cache->num_entries == cache->max_num_entries)
+      if(cache->num_entries >= cache->max_num_entries)
 	return(false); /* Still no room left */
 
       /* We have room to add the new element */
@@ -351,6 +351,7 @@ bool ndpi_address_cache_insert(struct ndpi_address_cache *cache,
 
     /* Create linked list */
     cache->address_cache_root[hash_id] = ret;
+    cache->num_entries++;
   } else {
     /* Element found: update TTL of the existing element */
     ret->expire_epoch = ndpi_max(ret->expire_epoch, epoch_valid_until);
@@ -367,7 +368,6 @@ bool ndpi_address_cache_insert(struct ndpi_address_cache *cache,
     }
   }
 
-  cache->num_entries++;
   return(true);
 }
 
@@ -515,7 +515,7 @@ static u_int32_t ndpi_cache_hash_hostname_ip(struct ndpi_detection_module_struct
 
   if(double_column != NULL) {
     double_column[0] = '\0';
-    len = strlen(double_column);
+    len = strlen((char *)buf);
   }
 
   if(len < sizeof(buf)) {
