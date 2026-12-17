@@ -515,7 +515,7 @@ static u_int32_t ndpi_cache_hash_hostname_ip(struct ndpi_detection_module_struct
 
   if(double_column != NULL) {
     double_column[0] = '\0';
-    len = strlen((char *)buf);
+    len = double_column - (char *)buf;
   }
 
   if(len < sizeof(buf)) {
