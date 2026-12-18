@@ -791,11 +791,14 @@ int is_quic_ver_greater_than(uint32_t version, uint8_t min_version);
 void process_chlo(struct ndpi_detection_module_struct *ndpi_struct,
                   struct ndpi_flow_struct *flow,
                   const u_int8_t *crypto_data, uint32_t crypto_data_len);
+/* Which crypto stream (i.e. which endpoint) a QUIC packet belongs to */
+#define QUIC_ROLE_CLIENT	0
+#define QUIC_ROLE_SERVER	1
 void process_tls(struct ndpi_detection_module_struct *ndpi_struct,
-                 struct ndpi_flow_struct *flow,
+                 struct ndpi_flow_struct *flow, int role,
                  const u_int8_t *crypto_data, uint32_t crypto_data_len);
 const uint8_t *get_crypto_data(struct ndpi_detection_module_struct *ndpi_struct,
-                               struct ndpi_flow_struct *flow,
+                               struct ndpi_flow_struct *flow, int role,
                                u_int8_t *clear_payload, uint32_t clear_payload_len,
                                uint64_t *crypto_data_len);
 

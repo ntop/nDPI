@@ -864,7 +864,7 @@ static const uint8_t *quic_get_reassembled_crypto_data(struct ndpi_detection_mod
 }
 
 const uint8_t *get_crypto_data(struct ndpi_detection_module_struct *ndpi_struct,
-			       struct ndpi_flow_struct *flow,
+			       struct ndpi_flow_struct *flow, int role,
 			       u_int8_t *clear_payload, uint32_t clear_payload_len,
 			       uint64_t *crypto_data_len)
 {
@@ -873,6 +873,8 @@ const uint8_t *get_crypto_data(struct ndpi_detection_module_struct *ndpi_struct,
   uint8_t first_nonzero_payload_byte, offset_len;
   uint64_t unused, frag_offset, frag_len;
   u_int32_t version = flow->metadata.protos.tls_quic.quic_version;
+
+  __ndpi_unused_param(role);
 
   counter = 0;
   while(counter < clear_payload_len && clear_payload[counter] == 0)
@@ -1058,10 +1060,12 @@ static uint8_t *get_clear_payload(struct ndpi_detection_module_struct *ndpi_stru
 }
 
 void process_tls(struct ndpi_detection_module_struct *ndpi_struct,
-		 struct ndpi_flow_struct *flow,
+		 struct ndpi_flow_struct *flow, int role,
 		 const u_int8_t *crypto_data, uint32_t crypto_data_len)
 {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
+
+  __ndpi_unused_param(role);
 
   /* Overwriting packet payload */
   u_int16_t p_len;
@@ -1718,7 +1722,7 @@ static void ndpi_search_quic(struct ndpi_detection_module_struct *ndpi_struct,
   /*
    * 5) Extract Crypto Data from the Payload
    */
-  crypto_data = get_crypto_data(ndpi_struct, flow,
+  crypto_data = get_crypto_data(ndpi_struct, flow, QUIC_ROLE_CLIENT,
 				clear_payload, clear_payload_len,
 				&crypto_data_len);
 
@@ -1729,7 +1733,7 @@ static void ndpi_search_quic(struct ndpi_detection_module_struct *ndpi_struct,
     if(!is_version_with_tls(version)) {
       process_chlo(ndpi_struct, flow, crypto_data, crypto_data_len);
     } else {
-      process_tls(ndpi_struct, flow, crypto_data, crypto_data_len);
+      process_tls(ndpi_struct, flow, QUIC_ROLE_CLIENT, crypto_data, crypto_data_len);
     }
   }
   if(is_version_with_encrypted_header(version)) {
