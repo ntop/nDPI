@@ -529,6 +529,7 @@ typedef enum {
   NDPI_PROTOCOL_JANITORAI             = 497,
   NDPI_PROTOCOL_L2TP                  = 498,
   NDPI_PROTOCOL_ANTHROPIC             = 499,
+  NDPI_PROTOCOL_SAMSUNG_MAGICINFO     = 500,
 
   /* If you add a new protocol, please update the documentation at doc/protocols.rst, too! */
 
