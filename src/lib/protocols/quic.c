@@ -1743,8 +1743,9 @@ static void ndpi_search_quic(struct ndpi_detection_module_struct *ndpi_struct,
   /*
    * 7) We need to process other packets than (the first) ClientHello/CHLO?
    */
-  if(eval_extra_processing(ndpi_struct, flow)) {
-    flow->core.max_extra_packets_to_check = 24; /* TODO */
+  if(ndpi_struct->cfg.quic_max_packets_extra_dissection > 0 &&
+     eval_extra_processing(ndpi_struct, flow)) {
+    flow->core.max_extra_packets_to_check = ndpi_struct->cfg.quic_max_packets_extra_dissection;
     flow->core.extra_packets_func = ndpi_search_quic_extra;
   } else if(!crypto_data) {
     NDPI_EXCLUDE_DISSECTOR(ndpi_struct, flow);

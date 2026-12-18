@@ -271,6 +271,7 @@ struct ndpi_detection_module_config_struct {
   int tls_blocks_show_timing;
   int tls_subclassification_by_ip;
   int quic_subclassification_enabled;
+  int quic_max_packets_extra_dissection;
 
   int smtp_opportunistic_tls_enabled;
 
