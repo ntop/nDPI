@@ -1038,6 +1038,8 @@ struct ndpi_flow_tcp_struct {
 
 /* ************************************************** */
 
+struct ndpi_quic_flow_state;
+
 struct ndpi_flow_udp_struct {
   /* NDPI_PROTOCOL_TFTP */
   u_int16_t tftp_stage:2,
@@ -1099,9 +1101,7 @@ struct ndpi_flow_udp_struct {
   u_int16_t netmotion_cid[2];
 
   /* NDPI_PROTOCOL_QUIC */
-  u_int8_t *quic_reasm_buf;
-  u_int8_t *quic_reasm_buf_bitmap;
-  u_int32_t quic_reasm_buf_last_pos;
+  struct ndpi_quic_flow_state *quic_state; /* Opaque, private to the QUIC dissector */
 #define QUIC_SERVER_CID_HEURISTIC_LENGTH	8
   u_int8_t quic_server_cid[QUIC_SERVER_CID_HEURISTIC_LENGTH];
   u_int8_t quic_client_last_byte;
