@@ -1426,6 +1426,15 @@ static const u_int8_t hello_retry_request_random[32] = {
   0xC2, 0xA2, 0x11, 0x16, 0x7A, 0xBB, 0x8C, 0x5E, 0x07, 0x9E, 0x09, 0xE2, 0xC8, 0xA8, 0x33, 0x9C
 };
 
+/* Is this (TLS, not DTLS) ServerHello handshake message a HelloRetryRequest? */
+int ndpi_tls_is_hello_retry_request(const u_int8_t *msg, u_int32_t msg_len) {
+  /* Version (2) and random (32) after the handshake header (4) */
+  return (msg_len >= 38) && (msg[0] == 0x02 /* Server Hello */) &&
+    (memcmp(&msg[6], hello_retry_request_random, sizeof(hello_retry_request_random)) == 0);
+}
+
+/* **************************************** */
+
 static int processHandshakeTLSBlock(struct ndpi_detection_module_struct *ndpi_struct,
 				    struct ndpi_flow_struct *flow) {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
@@ -1469,9 +1478,7 @@ static int processHandshakeTLSBlock(struct ndpi_detection_module_struct *ndpi_st
     break;
 
   case 0x02: /* Server Hello */
-    /* Version (2) and random (32) after the handshake header (4) */
-    is_hrr = !is_dtls && (packet->payload_packet_len >= 38) &&
-      (memcmp(&packet->payload[6], hello_retry_request_random, sizeof(hello_retry_request_random)) == 0);
+    is_hrr = !is_dtls && ndpi_tls_is_hello_retry_request(packet->payload, packet->payload_packet_len);
     flow->metadata.protos.tls_quic.hello_retry_request = is_hrr;
 
     flow->metadata.protos.tls_quic.server_hello_processed = 1;

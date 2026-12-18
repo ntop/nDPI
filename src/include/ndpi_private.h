@@ -727,6 +727,7 @@ u_int8_t ndpi_is_multi_or_broadcast(struct ndpi_flow_core_struct *core);
   /* TLS */
 int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
                              struct ndpi_flow_struct *flow, uint32_t quic_version);
+int ndpi_tls_is_hello_retry_request(const u_int8_t *msg, u_int32_t msg_len);
 void processCertificateElements(struct ndpi_detection_module_struct *ndpi_struct,
                                 struct ndpi_flow_struct *flow,
                                 u_int16_t p_offset, u_int16_t certificate_len);
