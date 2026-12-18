@@ -91,20 +91,21 @@ static void ndpi_search_beckhoff_ads(struct ndpi_detection_module_struct *ndpi_s
     if (ams_message_length < sizeof(struct ams_hdr)) {
       goto not_beckhoff_ads;
     }
-    struct ams_hdr const * const ams = (struct ams_hdr *)&packet->payload[6];
+    struct ams_hdr ams;
+    memcpy(&ams, &packet->payload[6], sizeof(ams));
     u_int16_t ams_data_len = ams_message_length - sizeof(struct ams_hdr);
 
-    if (le32toh(ams->length) == ams_data_len) {
-      /* Just additional checks to avoid potential 
+    if (le32toh(ams.length) == ams_data_len) {
+      /* Just additional checks to avoid potential
        * false positives */
-      if ((le16toh(ams->state_flags) != 0x0004) && 
-          (le16toh(ams->state_flags) != 0x0005))
+      if ((le16toh(ams.state_flags) != 0x0004) &&
+          (le16toh(ams.state_flags) != 0x0005))
       {
         goto not_beckhoff_ads;
       }
       
-      if ((le16toh(ams->command_id) > 0x0009) || 
-          (le32toh(ams->error_code) > 0x0000001E))
+      if ((le16toh(ams.command_id) > 0x0009) ||
+          (le32toh(ams.error_code) > 0x0000001E))
       {
         goto not_beckhoff_ads;
       }
