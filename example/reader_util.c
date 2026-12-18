@@ -2290,7 +2290,7 @@ int ndpi_is_datalink_supported(int datalink_type) {
   }
 }
 
-static bool ndpi_is_valid_vxlan(const struct pcap_pkthdr *header, const u_char *packet, u_int16_t ip_offset, u_int16_t ip_len){
+static bool ndpi_is_valid_vxlan(const struct pcap_pkthdr *header, const u_char *packet, u_int32_t ip_offset, u_int16_t ip_len){
   if(header->caplen < ip_offset + ip_len + sizeof(struct ndpi_udphdr) + sizeof(struct ndpi_vxlanhdr)) {
     return false;
   }
@@ -2332,12 +2332,12 @@ static bool ndpi_is_valid_vxlan(const struct pcap_pkthdr *header, const u_char *
   return false;
 }
 
-static inline u_int ndpi_skip_vxlan(u_int16_t ip_offset, u_int16_t ip_len){
+static inline u_int ndpi_skip_vxlan(u_int32_t ip_offset, u_int16_t ip_len){
   return ip_offset + ip_len + sizeof(struct ndpi_udphdr) + sizeof(struct ndpi_vxlanhdr);
 }
 
 static uint32_t ndpi_is_valid_gre_tunnel(const struct pcap_pkthdr *header,
-                const u_char *packet, const u_int16_t ip_offset,
+                const u_char *packet, const u_int32_t ip_offset,
                 const u_int16_t ip_len) {
   uint32_t offset = ip_offset + ip_len;
   struct ndpi_gre_basehdr *grehdr = (struct ndpi_gre_basehdr*)&packet[offset];
@@ -2447,7 +2447,8 @@ struct ndpi_proto ndpi_workflow_process_packet(struct ndpi_workflow * workflow,
   int pyld_eth_len = 0;
   int check;
   u_int64_t time_ms;
-  u_int16_t ip_offset = 0, ip_len;
+  u_int32_t ip_offset = 0;
+  u_int16_t ip_len;
   u_int16_t frag_off = 0, vlan_id = 0;
   u_int8_t proto = 0, recheck_type;
   u_int8_t ip_ver, ppp_type;
@@ -2656,7 +2657,7 @@ struct ndpi_proto ndpi_workflow_process_packet(struct ndpi_workflow * workflow,
   /* check ether type */
   switch(type) {
   case ETH_P_VLAN:
-    if(ip_offset+4 >= (int)header->caplen)
+    if(ip_offset + 4 >= header->caplen)
       return(nproto);
     vlan_id = ((packet[ip_offset] << 8) + packet[ip_offset+1]) & 0xFFF;
     type = (packet[ip_offset+2] << 8) + packet[ip_offset+3];
@@ -2674,7 +2675,7 @@ struct ndpi_proto ndpi_workflow_process_packet(struct ndpi_workflow * workflow,
 
   case ETH_P_MPLS_UNI:
   case ETH_P_MPLS_MULTI:
-    if(ip_offset+4 >= (int)header->caplen)
+    if(ip_offset + 4 >= header->caplen)
       return(nproto);
     mpls.u32 = *((uint32_t *) &packet[ip_offset]);
     mpls.u32 = ntohl(mpls.u32);
