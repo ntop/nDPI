@@ -4556,3 +4556,12 @@ References: [Wikipedia:](https://en.wikipedia.org/wiki/Layer_2_Tunneling_Protoco
 Anthropic is an AI safety and research company. This protocol covers its services, including the Claude AI assistant (claude.ai, claude.com), the Claude API (api.anthropic.com) and related content domains.
 
 References: [Anthropic official site:](https://www.anthropic.com/)
+
+
+<a id="proto-500"></a>
+
+## `NDPI_PROTOCOL_SAMSUNG_MAGICINFO` {#ndpi-protocol-samsung-magicinfo}
+
+Samsung MagicInfo is a digital signage content and device management solution. Samsung displays and players poll the MagicInfo Server over HTTP (default TCP port 7001; 7002 for HTTPS) to receive content schedules and remote management commands.
+
+References: [Samsung MagicInfo:](https://www.samsung.com/business/display-solutions/magicinfo/)

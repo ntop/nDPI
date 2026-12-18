@@ -522,6 +522,7 @@ nDPI is an open source DPI (Deep Packet Inspection) toolkit for traffic analysis
   - [NDPI_PROTOCOL_JANITORAI](/protocols.md#ndpi-protocol-janitorai)
   - [NDPI_PROTOCOL_L2TP](/protocols.md#ndpi-protocol-l2tp)
   - [NDPI_PROTOCOL_ANTHROPIC](/protocols.md#ndpi-protocol-anthropic)
+  - [NDPI_PROTOCOL_SAMSUNG_MAGICINFO](/protocols.md#ndpi-protocol-samsung-magicinfo)
 - [nDPI Flow Risks](/flow_risks.md)
   - [NDPI_URL_POSSIBLE_XSS](/flow_risks.md#ndpi-url-possible-xss)
   - [NDPI_URL_POSSIBLE_SQL_INJECTION](/flow_risks.md#ndpi-url-possible-sql-injection)
