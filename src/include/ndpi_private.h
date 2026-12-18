@@ -782,6 +782,7 @@ void ndpi_search_http_tcp(struct ndpi_detection_module_struct *ndpi_struct,
                           struct ndpi_flow_struct *flow);
 
 /* QUIC */
+void ndpi_quic_free_flow_state(struct ndpi_flow_struct *flow);
 int quic_len(const uint8_t *buf, uint64_t *value);
 int quic_len_buffer_still_required(uint8_t value);
 int is_version_with_var_int_transport_params(uint32_t version);

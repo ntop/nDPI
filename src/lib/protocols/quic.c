@@ -725,6 +725,25 @@ static uint8_t *decrypt_initial_packet(struct ndpi_detection_module_struct *ndpi
    fully reassembled only once every bit up to its declared length is set,
    i.e. there are no gaps left. */
 
+/* Room for a ClientHello spread across a couple of full-MTU packets. */
+#define QUIC_REASM_CAPACITY	4096
+
+/* Per-flow state, allocated only when needed (i.e. when the ClientHello
+   needs to be reassembled) and freed via ndpi_quic_free_flow_state() */
+struct ndpi_quic_flow_state {
+  u_int32_t reasm_buf_last_pos;
+  u_int8_t reasm_buf_bitmap[QUIC_REASM_CAPACITY / 8];
+  u_int8_t reasm_buf[QUIC_REASM_CAPACITY];
+};
+
+void ndpi_quic_free_flow_state(struct ndpi_flow_struct *flow)
+{
+  if(flow->metadata.l4.udp.quic_state) {
+    ndpi_free(flow->metadata.l4.udp.quic_state);
+    flow->metadata.l4.udp.quic_state = NULL;
+  }
+}
+
 static void quic_reasm_bitmap_mark_received(u_int8_t *bitmap, u_int32_t bitmap_size,
 					     u_int32_t pos, u_int32_t len)
 {
@@ -756,35 +775,30 @@ static int quic_reasm_add_fragment(struct ndpi_flow_struct *flow, const u_int8_t
 				   uint64_t frag_len, uint64_t frag_offset,
 				   const u_int8_t **buf, u_int64_t *buf_len)
 {
-  /* Room for a ClientHello spread across a couple of full-MTU packets. */
-  const u_int32_t reasm_capacity = 4096;
-  const u_int32_t reasm_bitmap_capacity = reasm_capacity / 8;
   const uint64_t frag_end = frag_offset + frag_len;
+  struct ndpi_quic_flow_state *st = flow->metadata.l4.udp.quic_state;
 
-  if(!flow->metadata.l4.udp.quic_reasm_buf) {
-    flow->metadata.l4.udp.quic_reasm_buf = (u_int8_t *)ndpi_malloc(reasm_capacity);
-    flow->metadata.l4.udp.quic_reasm_buf_bitmap = (u_int8_t *)ndpi_calloc(reasm_bitmap_capacity, sizeof(u_int8_t));
-    if(!flow->metadata.l4.udp.quic_reasm_buf || !flow->metadata.l4.udp.quic_reasm_buf_bitmap) {
-      ndpi_free(flow->metadata.l4.udp.quic_reasm_buf);
-      flow->metadata.l4.udp.quic_reasm_buf = NULL;
-      ndpi_free(flow->metadata.l4.udp.quic_reasm_buf_bitmap);
-      flow->metadata.l4.udp.quic_reasm_buf_bitmap = NULL;
+  if(!st) {
+    st = (struct ndpi_quic_flow_state *)ndpi_malloc(sizeof(*st));
+    if(!st)
       return -1; /* Memory error */
-    }
-    flow->metadata.l4.udp.quic_reasm_buf_last_pos = 0;
+    /* No need to zero the buffer: the bitmap tracks which bytes are valid */
+    st->reasm_buf_last_pos = 0;
+    memset(st->reasm_buf_bitmap, '\0', sizeof(st->reasm_buf_bitmap));
+    flow->metadata.l4.udp.quic_state = st;
   }
 
-  if(frag_end > reasm_capacity)
+  if(frag_end > QUIC_REASM_CAPACITY)
     return -3; /* Buffer too small */
 
-  memcpy(&flow->metadata.l4.udp.quic_reasm_buf[frag_offset], frag, frag_len);
-  quic_reasm_bitmap_mark_received(flow->metadata.l4.udp.quic_reasm_buf_bitmap, reasm_bitmap_capacity,
+  memcpy(&st->reasm_buf[frag_offset], frag, frag_len);
+  quic_reasm_bitmap_mark_received(st->reasm_buf_bitmap, sizeof(st->reasm_buf_bitmap),
 				  (u_int32_t)frag_offset, (u_int32_t)frag_len);
-  if(frag_end > flow->metadata.l4.udp.quic_reasm_buf_last_pos)
-    flow->metadata.l4.udp.quic_reasm_buf_last_pos = (u_int32_t)frag_end;
+  if(frag_end > st->reasm_buf_last_pos)
+    st->reasm_buf_last_pos = (u_int32_t)frag_end;
 
-  *buf = flow->metadata.l4.udp.quic_reasm_buf;
-  *buf_len = flow->metadata.l4.udp.quic_reasm_buf_last_pos;
+  *buf = st->reasm_buf;
+  *buf_len = st->reasm_buf_last_pos;
   return 0;
 }
 
@@ -803,11 +817,13 @@ static int quic_tls_handshake_msg_is_complete(const u_int8_t *buf, uint64_t buf_
 
 static int quic_ch_reassembly_pending(struct ndpi_flow_struct *flow)
 {
-  if(!flow->metadata.l4.udp.quic_reasm_buf)
+  const struct ndpi_quic_flow_state *st = flow->metadata.l4.udp.quic_state;
+
+  if(!st)
     return 0;
 
-  if(quic_reasm_bitmap_is_full(flow->metadata.l4.udp.quic_reasm_buf_bitmap, flow->metadata.l4.udp.quic_reasm_buf_last_pos) &&
-     quic_tls_handshake_msg_is_complete(flow->metadata.l4.udp.quic_reasm_buf, flow->metadata.l4.udp.quic_reasm_buf_last_pos))
+  if(quic_reasm_bitmap_is_full(st->reasm_buf_bitmap, st->reasm_buf_last_pos) &&
+     quic_tls_handshake_msg_is_complete(st->reasm_buf, st->reasm_buf_last_pos))
     return 0;
 
   return 1;
@@ -837,7 +853,7 @@ static const uint8_t *quic_get_reassembled_crypto_data(struct ndpi_detection_mod
     return NULL;
   }
 
-  if(quic_reasm_bitmap_is_full(flow->metadata.l4.udp.quic_reasm_buf_bitmap, *crypto_data_len) &&
+  if(quic_reasm_bitmap_is_full(flow->metadata.l4.udp.quic_state->reasm_buf_bitmap, *crypto_data_len) &&
      quic_tls_handshake_msg_is_complete(crypto_data, *crypto_data_len)) {
     NDPI_LOG_DBG2(ndpi_struct, "Reassembler completed!\n");
     return crypto_data;

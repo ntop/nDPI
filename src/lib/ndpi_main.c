@@ -8285,17 +8285,8 @@ void ndpi_free_flow_data(struct ndpi_flow_struct* flow) {
       flow->metadata.monit = NULL;
     }
 
-    if(flow->core.l4_proto == IPPROTO_UDP) {
-      if(flow->metadata.l4.udp.quic_reasm_buf) {
-        ndpi_free(flow->metadata.l4.udp.quic_reasm_buf);
-        flow->metadata.l4.udp.quic_reasm_buf = NULL;
-      }
-
-      if(flow->metadata.l4.udp.quic_reasm_buf_bitmap) {
-        ndpi_free(flow->metadata.l4.udp.quic_reasm_buf_bitmap);
-        flow->metadata.l4.udp.quic_reasm_buf_bitmap = NULL;
-      }
-    }
+    if(flow->core.l4_proto == IPPROTO_UDP)
+      ndpi_quic_free_flow_state(flow);
 
     ndpi_free_flow_data_protos(flow);
 
