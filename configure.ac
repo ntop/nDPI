@@ -301,6 +301,27 @@ AS_IF([test "x${NDPI_API_VERSION}" = "x"],[
 ])
 echo "Setting API version to ${NDPI_API_VERSION}"
 
+dnl> Enterprise build
+ENTERPRISE_DIR=
+AC_ARG_WITH(enterprise,
+  AS_HELP_STRING([--with-enterprise@<:@=DIR@:>@],
+                 [Build the enterprise version, using the private sources in DIR (default: ../ndpi-pro/nDPI-enterprise)]))
+AS_IF([test "x${with_enterprise}" != "x" && test "x${with_enterprise}" != "xno"], [
+  AS_IF([test "x${with_enterprise}" = "xyes"],
+        [ENTERPRISE_DIR="${srcdir}/../ndpi-pro/nDPI-enterprise"],
+        [ENTERPRISE_DIR="${with_enterprise}"])
+  AS_IF([test ! -d "${ENTERPRISE_DIR}/src/lib"],
+        [AC_MSG_ERROR([enterprise sources not found: missing ${ENTERPRISE_DIR}/src/lib])])
+  dnl> Absolute path: needed by out-of-tree builds
+  ENTERPRISE_DIR=`cd "${ENTERPRISE_DIR}" && pwd`
+  ENTERPRISE_TAG=`cd "${ENTERPRISE_DIR}" && git log -1 --abbrev=7 --format=%h 2>/dev/null`
+  AS_IF([test "x${ENTERPRISE_TAG}" = "x"], [ENTERPRISE_TAG="nogit"])
+  GIT_RELEASE="${GIT_RELEASE}-enterprise-${ENTERPRISE_TAG}"
+  AC_DEFINE(NDPI_ENTERPRISE, 1, [Enterprise build])
+  AC_MSG_RESULT([Enterprise build, using ${ENTERPRISE_DIR}])
+])
+AC_SUBST(ENTERPRISE_DIR)
+
 AC_DEFINE_UNQUOTED(NDPI_GIT_RELEASE, "${GIT_RELEASE}", [GIT Release])
 AC_DEFINE_UNQUOTED(NDPI_GIT_DATE, "${GIT_DATE}", [Last GIT change])
 
@@ -853,6 +874,12 @@ AS_IF([test "x${enable_oldcroaring}" = "xyes"],
   CRoaring version:        v4 (C11 atomics)"],
     [SUMMARY="${SUMMARY}
   CRoaring version:        legacy (autodetected)"])])
+
+AS_IF([test "x${ENTERPRISE_DIR}" != "x"],
+  [SUMMARY="${SUMMARY}
+  Enterprise:              yes (${ENTERPRISE_DIR})"],
+  [SUMMARY="${SUMMARY}
+  Enterprise:              no"])
 
 AS_IF([test "x${CUSTOM_NDPI}" = "x-DCUSTOM_NDPI_PROTOCOLS"],
   [SUMMARY="${SUMMARY}

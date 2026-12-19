@@ -1129,6 +1129,14 @@ struct ndpi_flow_udp_struct {
 
   /* NDPI_PROTOCOL_NTP*/
   u_int8_t ntp_stage;
+
+  /* Reserved for the state of the dissectors available only in the enterprise version.
+     Always present, to have the same flow layout in every build.
+     No pointers here: they would never be freed */
+  union {
+    u_int8_t data[16];
+    u_int64_t align; /* Force alignment */
+  } enterprise;
 };
 
 /* ************************************************** */
