@@ -252,7 +252,7 @@ int quic_len(const uint8_t *buf, uint64_t *value)
     *value = ntohs(get_u_int16_t(buf, 0)) & 0x3FFF;
     return 2;
   case 2:
-    *value = ntohl(get_u_int16_t(buf, 0)) & 0x3FFFFFFF;
+    *value = ntohl(get_u_int32_t(buf, 0)) & 0x3FFFFFFF;
     return 4;
   case 3:
     *value = ndpi_ntohll(get_u_int64_t(buf, 0)) & 0x3FFFFFFFFFFFFFFF;
