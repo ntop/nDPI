@@ -1204,7 +1204,7 @@ void extcap_config() {
 
   struct ndpi_proto_sorter *protos;
   u_int ndpi_num_supported_protocols;
-  int i;
+  int i, j;
   ndpi_proto_defaults_t *proto_defaults;
   struct ndpi_detection_module_struct *ndpi_str = ndpi_init_detection_module(NULL, license_type);
 
@@ -1231,14 +1231,17 @@ void extcap_config() {
 
   printf("value {arg=%d}{value=%d}{display=%s}{default=true}\n", argidx, (u_int32_t)-1, "No nDPI filtering");
 
-  for(i=0; i<(int) ndpi_num_supported_protocols; i++) {
-    protos[i].id = i;
-    ndpi_snprintf(protos[i].name, sizeof(protos[i].name), "%s", proto_defaults[i].protoName);
+  for(i=0, j=0; i<(int) ndpi_num_supported_protocols; i++) {
+    if(proto_defaults[i].protoName[0] == '\0')
+      continue; /* Unused id */
+    protos[j].id = i;
+    ndpi_snprintf(protos[j].name, sizeof(protos[j].name), "%s", proto_defaults[i].protoName);
+    j++;
   }
 
-  qsort(protos, ndpi_num_supported_protocols, sizeof(struct ndpi_proto_sorter), cmpProto);
+  qsort(protos, j, sizeof(struct ndpi_proto_sorter), cmpProto);
 
-  for(i=0; i<(int)ndpi_num_supported_protocols; i++)
+  for(i=0; i<j; i++)
     printf("value {arg=%d}{value=%d}{display=%s (%d)}{default=false}{enabled=true}\n", argidx, protos[i].id,
            protos[i].name, protos[i].id);
 

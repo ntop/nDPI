@@ -682,6 +682,37 @@ static void load_default_ports(struct ndpi_detection_module_struct *ndpi_str)
 
 /* ********************************************************************************** */
 
+/* Be sure that `ndpi_str->proto_defaults[]` has (at least) `num` entries */
+static int grow_proto_defaults(struct ndpi_detection_module_struct *ndpi_str, u_int32_t num) {
+  int new_num;
+  ndpi_proto_defaults_t *new_ptr;
+
+  /* There is no real limit on protocols number/id; the hard limit being the u_int16_t
+     data type used for the ids...
+  */
+
+  if(num <= ndpi_str->proto_defaults_num_allocated)
+    return 0;
+
+  new_num = ndpi_max(512, ndpi_nearest_power_of_two(num));
+  new_num = ndpi_min(new_num, 65535); /* ndpi_str->proto_defaults_num_allocated is uint16_t */
+  new_ptr = ndpi_realloc(ndpi_str->proto_defaults,
+                         new_num * sizeof(ndpi_proto_defaults_t));
+  if(!new_ptr) {
+    NDPI_LOG_DBG(ndpi_str, "Realloc error\n");
+    return -1;
+  }
+
+  memset(&new_ptr[ndpi_str->proto_defaults_num_allocated], '\0',
+         sizeof(ndpi_proto_defaults_t) * (new_num - ndpi_str->proto_defaults_num_allocated));
+  ndpi_str->proto_defaults = new_ptr;
+  ndpi_str->proto_defaults_num_allocated = new_num;
+
+  return 0;
+}
+
+/* ********************************************************************************** */
+
 int ndpi_set_proto_defaults(struct ndpi_detection_module_struct *ndpi_str,
 			    u_int8_t is_cleartext, u_int8_t is_app_protocol,
 			    ndpi_protocol_breed_t breed,
@@ -694,28 +725,8 @@ int ndpi_set_proto_defaults(struct ndpi_detection_module_struct *ndpi_str,
 			    u_int8_t partialClassificationCanChange) {
   int j;
 
-  /* There is no real limit on protocols number/id; the hard limit being the u_int16_t
-     data typer used for the ids...
-  */
-
-  if(protoId >= ndpi_str->proto_defaults_num_allocated) {
-    int new_num;
-    ndpi_proto_defaults_t *new_ptr;
-
-    new_num = ndpi_max(512, ndpi_nearest_power_of_two(protoId + 1));
-    new_num = ndpi_min(new_num, 65535); /* ndpi_str->proto_defaults_num_allocated is uint16_t */
-    new_ptr = ndpi_realloc(ndpi_str->proto_defaults,
-                           new_num * sizeof(ndpi_proto_defaults_t));
-    if(!new_ptr) {
-      NDPI_LOG_DBG(ndpi_str, "Realloc error\n");
-      return -1;
-    }
-
-    memset(&new_ptr[ndpi_str->proto_defaults_num_allocated], '\0',
-           sizeof(ndpi_proto_defaults_t) * (new_num - ndpi_str->proto_defaults_num_allocated));
-    ndpi_str->proto_defaults = new_ptr;
-    ndpi_str->proto_defaults_num_allocated = new_num;
-  }
+  if(grow_proto_defaults(ndpi_str, protoId + 1) != 0)
+    return -1;
 
   if(ndpi_str->proto_defaults[protoId].protoName[0] != '\0') {
     if(strcasecmp(ndpi_str->proto_defaults[protoId].protoName, protoName) != 0) {
@@ -754,11 +765,15 @@ int ndpi_set_proto_defaults(struct ndpi_detection_module_struct *ndpi_str,
     ndpi_str->proto_defaults[protoId].udp_default_ports[j] = udpDefPorts[j];
   }
 
-  ndpi_str->num_supported_protocols++;
+  /* Protocol ids don't need to be consecutive: `num_supported_protocols` and
+     `num_internal_protocols` are NOT counters but the upper bounds (i.e. max id + 1)
+     of the id space. Unused ids (holes) have an empty `protoName` */
+  if(protoId >= ndpi_str->num_supported_protocols)
+    ndpi_str->num_supported_protocols = protoId + 1;
   if(is_custom_protocol)
     ndpi_str->num_custom_protocols++;
-  else
-    ndpi_str->num_internal_protocols++;
+  else if(protoId >= ndpi_str->num_internal_protocols)
+    ndpi_str->num_internal_protocols = protoId + 1;
 
   return 0;
 }
@@ -1198,8 +1213,8 @@ static void validate_protocol_initialization(struct ndpi_detection_module_struct
 
   for(i = 0; i < ndpi_str->num_supported_protocols; i++) {
     if(ndpi_str->proto_defaults[i].protoName[0] == '\0') {
-      NDPI_LOG_ERR(ndpi_str,
-		   "[NDPI] INTERNAL ERROR missing protoName initialization for [protoId=%d]: recovering\n", i);
+      /* Unused id (hole in the protocol id space): that's fine */
+      continue;
     } else {
       if((i != NDPI_PROTOCOL_UNKNOWN) &&
 	 (ndpi_str->proto_defaults[i].protoCategory == NDPI_PROTOCOL_CATEGORY_UNSPECIFIED) &&
@@ -4360,18 +4375,34 @@ struct ndpi_detection_module_struct *ndpi_init_detection_module(struct ndpi_glob
   /* Build `ndpi_str->proto_defaults[]` array. This array does NOT depend on protocols being enable or not! */
   init_protocol_defaults(ndpi_str);
 
+  /* The ids reserved for the enterprise protocols are always part of the internal id
+     space, even if unused: this way custom protocols have the same ids in every build */
+  if(grow_proto_defaults(ndpi_str, NDPI_ENTERPRISE_PROTOCOL_ID_LAST + 1) != 0) {
+    ndpi_exit_detection_module(ndpi_str);
+    return(NULL);
+  }
+  ndpi_str->num_supported_protocols = ndpi_max(ndpi_str->num_supported_protocols, NDPI_ENTERPRISE_PROTOCOL_ID_LAST + 1);
+  ndpi_str->num_internal_protocols = ndpi_max(ndpi_str->num_internal_protocols, NDPI_ENTERPRISE_PROTOCOL_ID_LAST + 1);
+
   /* At this point, we MUST have loaded ALL the internal protocols and NONE of
      the custom protocols!
-     Only the first **consecutive** `ndpi_str->num_supported_protocols` entries in the
-     array `ndpi_str->proto_defaults[]` MUST have been initialized!
-     In other words, all the other functions can safely access to `ndpi_str->num_supported_protocols` and
-     `ndpi_str->num_internal_protocols`
+     Internal protocol ids don't need to be consecutive: the array
+     `ndpi_str->proto_defaults[]` is indexed by id and it is (at least)
+     `ndpi_str->num_supported_protocols` entries long; unused ids have an empty `protoName`.
+     In other words, all the other functions can safely access to the first
+     `ndpi_str->num_supported_protocols` entries but they MUST skip the empty ones
+     (see `ndpi_is_valid_protoId()`). Custom protocols are allocated
+     after the highest internal id.
 
      Sanity checks
   */
+  if(ndpi_str->proto_defaults[NDPI_PROTOCOL_UNKNOWN].protoName[0] == '\0') {
+    NDPI_LOG_ERR(ndpi_str, "INTERNAL ERROR protocols %d\n", ndpi_str->num_supported_protocols);
+    ndpi_exit_detection_module(ndpi_str);
+    return(NULL);
+  }
   for(i = 0; i < (int)ndpi_str->num_supported_protocols; i++) {
-    if(ndpi_str->proto_defaults[i].protoName[0] == '\0' ||
-       ndpi_str->proto_defaults[i].isCustomProto) {
+    if(ndpi_str->proto_defaults[i].isCustomProto) {
       NDPI_LOG_ERR(ndpi_str, "INTERNAL ERROR protocols %d/%d %d\n",
                    i, ndpi_str->num_supported_protocols,
                    ndpi_str->proto_defaults[i].isCustomProto);
@@ -4379,6 +4410,16 @@ struct ndpi_detection_module_struct *ndpi_init_detection_module(struct ndpi_glob
       return(NULL);
     }
   }
+#ifndef NDPI_ENTERPRISE
+  for(i = NDPI_ENTERPRISE_PROTOCOL_ID_FIRST; i <= NDPI_ENTERPRISE_PROTOCOL_ID_LAST; i++) {
+    if(ndpi_is_valid_protoId(ndpi_str, i)) {
+      NDPI_LOG_ERR(ndpi_str, "INTERNAL ERROR protocol %d/%s: reserved id\n",
+                   i, ndpi_str->proto_defaults[i].protoName);
+      ndpi_exit_detection_module(ndpi_str);
+      return(NULL);
+    }
+  }
+#endif
   if(ndpi_str->num_supported_protocols != ndpi_str->num_internal_protocols) {
     ndpi_exit_detection_module(ndpi_str);
     return(NULL);
@@ -6265,7 +6306,7 @@ int ndpi_load_protocols_dir(struct ndpi_detection_module_struct *ndpi_str,
 
       underscore[0] = '\0';
       proto_id = ndpi_strtonum(dp->d_name, 1, ndpi_str->num_internal_protocols - 1, &errstrp, 10);
-      if(errstrp == NULL) {
+      if(errstrp == NULL && ndpi_is_valid_protoId(ndpi_str, proto_id)) {
 	/* Valid file */
 	char path[1024];
 
@@ -6659,6 +6700,13 @@ void ndpi_register_dissector(char *dissector_name, struct ndpi_detection_module_
   va_start(ap, num_protocol_ids);
   for(i = 0; i < num_protocol_ids; i++) {
     int ndpi_protocol_id = va_arg(ap, int);
+
+    if(!ndpi_is_valid_protoId(ndpi_str, ndpi_protocol_id)) {
+      /* Missing ndpi_set_proto_defaults()? */
+      NDPI_LOG_ERR(ndpi_str, "[NDPI] INTERNAL ERROR protocol id %d not initialized for dissector %s\n",
+                   ndpi_protocol_id, dissector_name);
+      continue;
+    }
 
     if(!is_proto_enabled(ndpi_str, ndpi_protocol_id)) {
       NDPI_LOG_DBG(ndpi_str, "Protocol %d not enabled for dissector %s\n",
@@ -12363,6 +12411,9 @@ void ndpi_dump_protocols(struct ndpi_detection_module_struct *ndpi_str, FILE *du
     char udp_ports[128] = "";
     char tcp_ports[128] = "";
 
+    if(!ndpi_is_valid_protoId(ndpi_str, i))
+      continue; /* Unused id */
+
     fprintf(dump_out, "%3d %8d %-26s %-10s %-8s %-21s %-18s %-31s %-31s %6d\n",
 	    i, ndpi_map_ndpi_id_to_user_proto_id(ndpi_str, i),
 	    ndpi_str->proto_defaults[i].protoName,
@@ -12399,6 +12450,8 @@ void ndpi_generate_options(u_int opt, FILE *options_out) {
   case 0: /* List known protocols */
     {
       for(i = 1 /* Skip unknown */; i < ndpi_get_num_protocols(ndpi_str); i++) {
+        if(!ndpi_is_valid_protoId(ndpi_str, i))
+          continue; /* Unused id */
         fprintf(options_out, "            <Option%d value=\"%u\">%s</Option%d>\n",
 		i, i, ndpi_str->proto_defaults[i].protoName, i);
       }
