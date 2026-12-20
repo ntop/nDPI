@@ -28,57 +28,144 @@
 /* *************************************************************** */
 
 static void ftp_data_set_detected(struct ndpi_detection_module_struct *ndpi_struct,
-                                  struct ndpi_flow_struct *flow) {
+                                  struct ndpi_flow_struct *flow,
+                                  ndpi_confidence_t confidence) {
   ndpi_set_detected_protocol(ndpi_struct, &flow->core,
                              NDPI_PROTOCOL_FTP_DATA, NDPI_PROTOCOL_UNKNOWN,
-                             NDPI_CONFIDENCE_DPI);
-}
-
-/* *************************************************************** */
-
-/* FTP data port is TCP/20 */
-static int ftp_data_on_known_port(struct ndpi_detection_module_struct *ndpi_struct) {
-  struct ndpi_packet_struct *packet = &ndpi_struct->packet;
-  u_int16_t std_dport = htons(20);
-  
-  if(packet->tcp &&
-     (packet->tcp->dest == std_dport || packet->tcp->source == std_dport))
-    return 1;
-  
-  return 0;
+                             confidence);
 }
 
 /* *************************************************************** */
 
 /*
- * Matches a Unix-style directory listing line:
- *   [d-][rwx-][rwx-][rwx-] ...
- * Each of the three permission triplets must be [rwx-] in positions 1-9.
+ * Unix-style ("ls -l") listing line:
+ *   <type><rwx><rwx><rwx><sep>...
+ * type: one of "-dlcbps"
+ * permission triplets: [r-][w-][x-], with setuid/setgid (s, S) on the owner/
+ * group triplets and sticky bit (t, T) on the other one
+ * sep: ' ', or the ACL ('+'), SELinux ('.') or extended attributes ('@') marker
  */
-static int ftp_data_is_directory_listing(struct ndpi_detection_module_struct *ndpi_struct) {
-  struct ndpi_packet_struct *packet = &ndpi_struct->packet;
+static int ftp_data_is_unix_listing_line(const u_int8_t *p, u_int32_t len) {
   int i;
 
-  if(packet->payload_packet_len <= 10)
+  if(len <= 10 || p[0] == '\0' || strchr("-dlcbps", p[0]) == NULL)
     return 0;
 
-  if(packet->payload[0] != '-' && packet->payload[0] != 'd')
-    return 0;
+  for(i = 0; i < 3; i++) {
+    u_int8_t r = p[1 + i * 3], w = p[2 + i * 3], x = p[3 + i * 3];
 
-  for(i = 0; i < 9; i += 3) {
-    if(!((packet->payload[1 + i] == '-' || packet->payload[1 + i] == 'r') &&
-         (packet->payload[2 + i] == '-' || packet->payload[2 + i] == 'w') &&
-         (packet->payload[3 + i] == '-' || packet->payload[3 + i] == 'x')))
+    if((r != 'r' && r != '-') || (w != 'w' && w != '-'))
+      return 0;
+    if(x != 'x' && x != '-' &&
+       !(i < 2 && (x == 's' || x == 'S')) &&
+       !(i == 2 && (x == 't' || x == 'T')))
       return 0;
   }
-  return 1;
+
+  return (p[10] == ' ' || p[10] == '+' || p[10] == '.' || p[10] == '@');
+}
+
+/*
+ * Unix-style listing, optionally preceded by a "total <blocks>" line
+ */
+static int ftp_data_is_unix_listing(const u_int8_t *p, u_int32_t len) {
+  u_int32_t i;
+
+  if(len > 6 && memcmp(p, "total ", 6) == 0) {
+    for(i = 6; i < len && isdigit(p[i]); i++)
+      ;
+    if(i == 6 || i + 2 > len || p[i] != '\r' || p[i + 1] != '\n')
+      return 0;
+    p += i + 2, len -= i + 2;
+  }
+
+  return ftp_data_is_unix_listing_line(p, len);
+}
+
+/*
+ * MLSD listing (RFC 3659): "fact=value;fact=value; name\r\n" with at least
+ * the "type" fact
+ */
+static int ftp_data_is_mlsd_listing(const u_int8_t *p, u_int32_t len) {
+  u_int32_t i, facts_len;
+  int type_found = 0;
+
+  /* Facts end at the first space, that must follow a ';' */
+  for(facts_len = 0; facts_len < len && p[facts_len] != ' '; facts_len++)
+    if(p[facts_len] == '\r' || p[facts_len] == '\n')
+      return 0;
+  if(facts_len < 7 /* "type=x;" */ || facts_len == len || p[facts_len - 1] != ';')
+    return 0;
+
+  for(i = 0; i < facts_len; ) {
+    u_int32_t name_start = i;
+
+    while(i < facts_len && (isalnum(p[i]) || p[i] == '.' || p[i] == '-'))
+      i++;
+    if(i == name_start || i >= facts_len || p[i] != '=')
+      return 0;
+    if(i - name_start == 4 && ndpi_memcasecmp(&p[name_start], "type", 4) == 0)
+      type_found = 1;
+    while(i < facts_len && p[i] != ';')
+      i++;
+    i++; /* Skip ';' */
+  }
+
+  return type_found;
+}
+
+/*
+ * DOS/IIS-style listing line:
+ *   "MM-DD-YY[YY]  HH:MM(AM|PM)  (<DIR>|size) name"
+ */
+static int ftp_data_is_dos_listing(const u_int8_t *p, u_int32_t len) {
+  u_int32_t i;
+
+  if(len < 24 ||
+     !isdigit(p[0]) || !isdigit(p[1]) || p[2] != '-' ||
+     !isdigit(p[3]) || !isdigit(p[4]) || p[5] != '-' ||
+     !isdigit(p[6]) || !isdigit(p[7]))
+    return 0;
+
+  i = 8;
+  if(isdigit(p[i]) && isdigit(p[i + 1]))
+    i += 2;
+  if(p[i] != ' ')
+    return 0;
+  while(i < len && p[i] == ' ')
+    i++;
+
+  if(i + 7 > len ||
+     !isdigit(p[i]) || !isdigit(p[i + 1]) || p[i + 2] != ':' ||
+     !isdigit(p[i + 3]) || !isdigit(p[i + 4]) ||
+     (p[i + 5] != 'A' && p[i + 5] != 'P') || p[i + 6] != 'M')
+    return 0;
+  i += 7;
+  if(i >= len || p[i] != ' ')
+    return 0;
+  while(i < len && p[i] == ' ')
+    i++;
+
+  if(i + 5 <= len && memcmp(&p[i], "<DIR>", 5) == 0)
+    return 1;
+  return (i < len && isdigit(p[i]));
+}
+
+static int ftp_data_is_directory_listing(struct ndpi_detection_module_struct *ndpi_struct) {
+  struct ndpi_packet_struct *packet = &ndpi_struct->packet;
+  const u_int8_t *p = packet->payload;
+  u_int32_t len = packet->payload_packet_len;
+
+  return ftp_data_is_unix_listing(p, len) ||
+         ftp_data_is_mlsd_listing(p, len) ||
+         ftp_data_is_dos_listing(p, len);
 }
 
 /* *************************************************************** */
 
 /*
- * Matches well-known file-format magic bytes in the first 4 bytes of payload.
- * Requires at least 256 bytes to reduce false positives.
+ * Matches well-known file-format magic bytes, usually at the beginning of the
+ * payload. Requires at least 256 bytes to reduce false positives.
  */
 static int ftp_data_matches_file_magic(struct ndpi_detection_module_struct *ndpi_struct) {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
@@ -102,9 +189,6 @@ static int ftp_data_matches_file_magic(struct ndpi_detection_module_struct *ndpi
   if(ndpi_match_strprefix(p, payload_len, "!<ar")) return 1; /* ar / .deb    */
   if(ndpi_match_strprefix(p, payload_len, "SPFI")) return 1; /* SPF          */
   if(ndpi_match_strprefix(p, payload_len, "ABIF")) return 1; /* Applied Bio  */
-  if(ndpi_match_strprefix(p, payload_len, ".tem")) return 1;
-  if(ndpi_match_strprefix(p, payload_len, ".ite")) return 1;
-  if(ndpi_match_strprefix(p, payload_len, ".lef")) return 1;
 
   /* ZIP: PK\x03\x04 */
   if(p[0] == 'P' && p[1] == 'K' && p[2] == 0x03 && p[3] == 0x04) return 1;
@@ -115,8 +199,8 @@ static int ftp_data_matches_file_magic(struct ndpi_detection_module_struct *ndpi
   /* EBML (MKV/WebM): \x1A\x45\xDF\xA3 */
   if(p[0] == 0x1A && p[1] == 0x45 && p[2] == 0xDF && p[3] == 0xA3) return 1;
 
-  /* JPEG: \xFF\xD8 */
-  if(p[0] == 0xFF && p[1] == 0xD8) return 1;
+  /* JPEG: \xFF\xD8\xFF */
+  if(p[0] == 0xFF && p[1] == 0xD8 && p[2] == 0xFF) return 1;
 
   /* PNG: \x89PNG */
   if(p[0] == 0x89 && p[1] == 'P' && p[2] == 'N' && p[3] == 'G') return 1;
@@ -133,8 +217,9 @@ static int ftp_data_matches_file_magic(struct ndpi_detection_module_struct *ndpi
   /* PHP: <?ph */
   if(p[0] == 0x3C && p[1] == 0x3F && p[2] == 0x70 && p[3] == 0x68) return 1;
 
-  /* MP3 ID3 tag */
-  if(p[0] == 'I' && p[1] == 'D' && p[2] == '3' && p[3] == 0x03) return 1;
+  /* MP3 ID3v2.2/2.3/2.4 tag (major version, revision 0) */
+  if(p[0] == 'I' && p[1] == 'D' && p[2] == '3' &&
+     p[3] >= 0x02 && p[3] <= 0x04 && p[4] == 0x00) return 1;
   if(ndpi_match_strprefix(p, payload_len, "\xff\xfb\x90\xc0")) return 1;
 
   /* RPM: \xED\xAB\xEE\xDB */
@@ -152,17 +237,24 @@ static int ftp_data_matches_file_magic(struct ndpi_detection_module_struct *ndpi
   /* WMS/HTML comment: <!-- */
   if(p[0] == 0x3C && p[1] == 0x21 && p[2] == 0x2D && p[3] == 0x2D) return 1;
 
-  /* bzip2: BZh9 */
-  if(p[0] == 'B' && p[1] == 'Z' && p[2] == 'h' && p[3] == '9') return 1;
+  /* bzip2: BZh[1-9] followed by the block header magic (pi) */
+  if(p[0] == 'B' && p[1] == 'Z' && p[2] == 'h' && p[3] >= '1' && p[3] <= '9' &&
+     memcmp(&p[4], "\x31\x41\x59\x26\x53\x59", 6) == 0) return 1;
 
-  /* ColdFusion: <cf / <CF */
-  if(p[0] == '<' && (p[1] == 'c' || p[1] == 'C') && p[2] == 'f') return 1;
+  /* ELF: \x7FELF */
+  if(p[0] == 0x7F && p[1] == 'E' && p[2] == 'L' && p[3] == 'F') return 1;
 
-  /* Raw XML (exclude Jabber) */
-  if(ndpi_match_strprefix(p, payload_len, "<?xm") &&
-     ndpi_strnstr((const char *)p, "jabber", payload_len) == NULL)
-    return 1;
-  if(ndpi_match_strprefix(p, payload_len, "<iq ")) return 1;
+  /* xz: \xFD7zXZ\x00 */
+  if(memcmp(p, "\xFD\x37\x7A\x58\x5A\x00", 6) == 0) return 1;
+
+  /* zstd: \x28\xB5\x2F\xFD */
+  if(p[0] == 0x28 && p[1] == 0xB5 && p[2] == 0x2F && p[3] == 0xFD) return 1;
+
+  /* ISO base media (MP4/MOV/3GP/HEIF): box size + "ftyp" */
+  if(memcmp(&p[4], "ftyp", 4) == 0) return 1;
+
+  /* tar (POSIX/GNU): "ustar" at offset 257 */
+  if(payload_len >= 262 && memcmp(&p[257], "ustar", 5) == 0) return 1;
 
   return 0;
 }
@@ -173,14 +265,17 @@ static void ndpi_check_ftp_data(struct ndpi_detection_module_struct *ndpi_struct
                                 struct ndpi_flow_struct *flow) {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
 
-  if(ndpi_seen_flow_beginning(flow)
+  if((ndpi_struct->cfg.ftp_aggressiveness & NDPI_AGGRESSIVENESS_FTP_DATA_CONTENT) /* Feature enabled */
+     && ndpi_seen_flow_beginning(flow)
      && (packet->payload_packet_len > 0)
-     && (ntohs(packet->tcp->dest) >= 1024) /* Passive FTP */) {
-    if(ftp_data_matches_file_magic(ndpi_struct)  ||
-       ftp_data_is_directory_listing(ndpi_struct) ||
-       ftp_data_on_known_port(ndpi_struct)) {
-      NDPI_LOG_INFO(ndpi_struct, "found FTP_DATA request\n");
-      ftp_data_set_detected(ndpi_struct, flow);
+     /* Data connection server is the FTP server (passive mode) or the FTP
+        client (active mode): in both cases, it listens on a high port */
+     && (ntohs(flow->core.s_port) >= 1024)) {
+    if(ftp_data_matches_file_magic(ndpi_struct) ||
+       ftp_data_is_directory_listing(ndpi_struct)) {
+      NDPI_LOG_INFO(ndpi_struct, "found FTP_DATA (via content heuristics)\n");
+      /* Content-based guess: any (non-FTP) raw file transfer would match too */
+      ftp_data_set_detected(ndpi_struct, flow, NDPI_CONFIDENCE_DPI_AGGRESSIVE);
       return;
     }
   }

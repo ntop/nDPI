@@ -868,6 +868,9 @@ struct ndpi_lru_cache {
 /* Ookla */
 #define NDPI_AGGRESSIVENESS_OOKLA_TLS			0x01 /* Enable detection over TLS (using ookla cache) */
 
+/* FTP */
+#define NDPI_AGGRESSIVENESS_FTP_DATA_CONTENT		0x01 /* Enable FTP_DATA detection via payload patterns (file magic, directory listings) */
+
 /* OpenVPN */
 #define NDPI_HEURISTICS_OPENVPN_OPCODE			0x01 /* Enable heuristic based on opcode frequency */
 
