@@ -147,7 +147,7 @@ static int tls_set_mail_or_ftp_by_port(struct ndpi_detection_module_struct *ndpi
     proto = NDPI_PROTOCOL_MAIL_IMAPS;
   else if(sport == 995 || dport == 995)
     proto = NDPI_PROTOCOL_MAIL_POPS;
-  else if(sport == 990 || dport == 990)
+  else if(sport == 989 || dport == 989 || sport == 990 || dport == 990)
     proto = NDPI_PROTOCOL_FTPS;
   else
     return 0;

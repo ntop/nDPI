@@ -280,6 +280,7 @@ struct ndpi_detection_module_config_struct {
   int pop_opportunistic_tls_enabled;
 
   int ftp_opportunistic_tls_enabled;
+  int ftp_aggressiveness;
 
   int sip_attribute_from_enabled;
   int sip_attribute_from_imsi_enabled;

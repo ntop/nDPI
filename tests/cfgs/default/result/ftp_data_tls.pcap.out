@@ -1,0 +1,48 @@
+DPI Packets (TCP):	30	(7.50 pkts/flow)
+Confidence DPI              : 4 (flows)
+Num dissector calls: 197 (49.25 diss/flow)
+LRU cache ookla:      0/0/0 (insert/search/found)
+LRU cache bittorrent: 0/0/0 (insert/search/found)
+LRU cache stun:       0/0/0 (insert/search/found)
+LRU cache tls_cert:   0/1/0 (insert/search/found)
+LRU cache mining:     0/0/0 (insert/search/found)
+LRU cache msteams:    0/0/0 (insert/search/found)
+LRU cache fpc_dns:    0/4/0 (insert/search/found)
+LRU cache signal:     0/0/0 (insert/search/found)
+Automa host:          2/0 (search/found)
+Automa domain:        1/0 (search/found)
+Automa tls cert:      0/0 (search/found)
+Automa risk mask:     0/0 (search/found)
+Automa common alpns:  0/0 (search/found)
+Patricia risk mask:   4/0 (search/found)
+Patricia risk mask IPv6: 0/0 (search/found)
+Patricia risk:        0/0 (search/found)
+Patricia risk IPv6:   0/0 (search/found)
+Patricia protocols:   8/0 (search/found)
+Patricia protocols IPv6: 0/0 (search/found)
+Hash malicious ja4:        6/0 (search/found)
+Hash malicious sha1:       0/0 (search/found)
+Hash TCP fingerprints:     4/0 (search/found)
+Hash public domain suffix: 0/0 (search/found)
+Hash ja4 custom protos:    3/0 (search/found)
+Hash fp custom protos:     4/0 (search/found)
+Hash url custom protos:    0/0 (search/found)
+
+TLS	10	693	1
+FTPS	36	2450	3
+
+Safe                            10 693           1            
+Unsafe                          36 2450          3            
+
+Web                             10 693           1            
+Download                        36 2450          3            
+
+JA Host Stats: 
+		 IP Address                  	 # JA4C     
+	1	 192.168.40.2             	 1      
+
+
+	1	TCP 192.168.40.2:40400 <-> 198.51.100.40:21 [proto: 91.311/TLS.FTPS][Stack: FTP_CONTROL.TLS.FTPS][IP: 0/Unknown][Encrypted][Confidence: DPI][FPC: 0/Unknown, Confidence: Unknown][DPI packets: 12][cat: Download/7][Breed: Unsafe][9 pkts/584 bytes <-> 7 pkts/480 bytes][Goodput ratio: 15/19][0.01 sec][bytes ratio: 0.098 (Mixed)][IAT c2s/s2c min/avg/max/stddev: 1/0 2/2 2/3 0/1][Pkt Len c2s/s2c min/avg/max/stddev: 54/54 65/69 130/91 23/14][Risk: ** TLS (probably) Not Carrying HTTPS **** Unsafe Protocol **** Missing SNI TLS Extn **][Risk Score: 70][Risk Info: SNI should always be present;No ALPN][nDPI Cli Fingerprint: e04b8e0d6f69abb548b42b676e17b9ce][TCP Fingerprint: 2_64_64240_33bcebb1/Unknown][MSS: 1460][TLSv1.2][JA4: t12i020300_c1929292aa6b_2bbaf9536c97][TLS-C: t12i020300_c1929292aa6b_ad25a52e53bc_6d9185085db1][Plen Bins: 60,20,20,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+	2	TCP 192.168.40.2:40401 <-> 198.51.100.40:989 [proto: 91.311/TLS.FTPS][Stack: TLS.FTPS][IP: 0/Unknown][Encrypted][Confidence: DPI][FPC: 0/Unknown, Confidence: Unknown][DPI packets: 6][cat: Download/7][Breed: Unsafe][6 pkts/412 bytes <-> 4 pkts/281 bytes][Goodput ratio: 18/19][0.01 sec][bytes ratio: 0.189 (Mixed)][IAT c2s/s2c min/avg/max/stddev: 1/0 2/2 2/3 0/2][Pkt Len c2s/s2c min/avg/max/stddev: 54/54 69/70 130/107 28/22][Risk: ** TLS (probably) Not Carrying HTTPS **** Unsafe Protocol **** Missing SNI TLS Extn **][Risk Score: 70][Risk Info: SNI should always be present;No ALPN][nDPI Cli Fingerprint: e04b8e0d6f69abb548b42b676e17b9ce][TCP Fingerprint: 2_64_64240_33bcebb1/Unknown][MSS: 1460][TLSv1.2][JA4: t12i020300_c1929292aa6b_2bbaf9536c97][TLS-C: t12i020300_c1929292aa6b_ad25a52e53bc_6d9185085db1][Plen Bins: 0,50,50,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+	3	TCP 192.168.40.2:40402 <-> 198.51.100.40:32000 [proto: 91/TLS][Stack: TLS][IP: 0/Unknown][Encrypted][Confidence: DPI][FPC: 0/Unknown, Confidence: Unknown][DPI packets: 6][cat: Web/5][Breed: Safe][6 pkts/412 bytes <-> 4 pkts/281 bytes][Goodput ratio: 18/19][0.01 sec][bytes ratio: 0.189 (Mixed)][IAT c2s/s2c min/avg/max/stddev: 1/1 2/2 3/3 1/1][Pkt Len c2s/s2c min/avg/max/stddev: 54/54 69/70 130/107 28/22][Risk: ** Known Proto on Non Std Port **** TLS (probably) Not Carrying HTTPS **** Missing SNI TLS Extn **][Risk Score: 110][Risk Info: SNI should always be present;No ALPN;TLS expected on port 443, using port 32000][nDPI Cli Fingerprint: e04b8e0d6f69abb548b42b676e17b9ce][TCP Fingerprint: 2_64_64240_33bcebb1/Unknown][MSS: 1460][TLSv1.2][JA4: t12i020300_c1929292aa6b_2bbaf9536c97][TLS-C: t12i020300_c1929292aa6b_ad25a52e53bc_6d9185085db1][Plen Bins: 0,50,50,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+	4	TCP 192.168.40.2:40403 <-> 198.51.100.40:990 [proto: 91.311/TLS.FTPS][Stack: TLS.FTPS][IP: 0/Unknown][Encrypted][Confidence: DPI][FPC: 0/Unknown, Confidence: Unknown][DPI packets: 6][cat: Download/7][Breed: Unsafe][6 pkts/412 bytes <-> 4 pkts/281 bytes][Goodput ratio: 18/19][0.01 sec][bytes ratio: 0.189 (Mixed)][IAT c2s/s2c min/avg/max/stddev: 1/1 2/2 3/3 1/1][Pkt Len c2s/s2c min/avg/max/stddev: 54/54 69/70 130/107 28/22][Risk: ** TLS (probably) Not Carrying HTTPS **** Unsafe Protocol **** Missing SNI TLS Extn **][Risk Score: 70][Risk Info: SNI should always be present;No ALPN][nDPI Cli Fingerprint: e04b8e0d6f69abb548b42b676e17b9ce][TCP Fingerprint: 2_64_64240_33bcebb1/Unknown][MSS: 1460][TLSv1.2][JA4: t12i020300_c1929292aa6b_2bbaf9536c97][TLS-C: t12i020300_c1929292aa6b_ad25a52e53bc_6d9185085db1][Plen Bins: 0,50,50,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
