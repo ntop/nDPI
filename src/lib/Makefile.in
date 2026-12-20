@@ -137,14 +137,18 @@ clean:
 	$(RM) -r .libs .deps
 
 distdir:
-	find $(srcdir) -type d | xargs -I'{}' mkdir -p '$(distdir)/{}'
-	find $(top_srcdir)/src/include -type f -name '*.h' \
+	mkdir -p '$(distdir)/../include'
+	dst=`cd '$(distdir)' && pwd` && cd '$(srcdir)' && \
+	find . -type d | xargs -I'{}' mkdir -p "$$dst/{}"
+	dst=`cd '$(distdir)/../include' && pwd` && cd '$(top_srcdir)/src/include' && \
+	find . -type f -name '*.h' \
 		-a '!' -name 'ndpi_config.h' \
-		-a '!' -name 'ndpi_define.h' | xargs -I'{}' cp '{}' '$(distdir)/{}'
-	find $(srcdir) -type f -name '*.c' \
+		-a '!' -name 'ndpi_define.h' | xargs -I'{}' cp '{}' "$$dst/{}"
+	dst=`cd '$(distdir)' && pwd` && cd '$(srcdir)' && \
+	find . -type f -name '*.c' \
 		-o -name '*.cc' \
 		-o -name '*.c.inc' \
-		-o -name '*.h' | xargs -I'{}' cp '{}' '$(distdir)/{}'
+		-o -name '*.h' | xargs -I'{}' cp '{}' "$$dst/{}"
 
 distclean: clean
 	$(RM) Makefile

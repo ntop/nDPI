@@ -439,9 +439,12 @@ distclean-local:
 	$(RM) Makefile
 
 distdir:
-	find $(srcdir) -type d | xargs -I'{}' mkdir -p '$(distdir)/{}'
-	find $(srcdir) -type f -name '*.c' \
+	dst=`cd '$(distdir)' && pwd` && cd '$(srcdir)' && \
+	find . -type d | xargs -I'{}' mkdir -p "$$dst/{}"
+	dst=`cd '$(distdir)' && pwd` && cd '$(srcdir)' && \
+	find . -type f -name '*.c' \
 		-o -name '*.am' \
+		-o -path './Makefile.in' \
 		-o -name '*.h' \
 		-o -name '*.cpp' \
 		-o -name '*.options' \
@@ -450,28 +453,29 @@ distdir:
 		-o -name 'bd_param.txt' \
 		-o -name 'splt_param.txt' \
 		-o -name 'random_list.list' \
-		-o -path '$(srcdir)/dictionary.dict' \
-		-o -path '$(srcdir)/dictionary_tls_certificate.dict' \
-		-o -path '$(srcdir)/corpus/create_corpus_fuzz_match_custom_category.sh' \
-		-o -path '$(srcdir)/corpus/fuzz_*.zip' \
-		-o -path '$(srcdir)/corpus/fuzz_quic_get_crypto_data/*' \
-		-o -path '$(srcdir)/corpus/fuzz_filecfg_protocols/*' \
-		-o -path '$(srcdir)/corpus/fuzz_filecfg_categories/*' \
-		-o -path '$(srcdir)/corpus/fuzz_filecfg_malicious_sha1/*' \
-		-o -path '$(srcdir)/corpus/fuzz_filecfg_malicious_ja4/*' \
-		-o -path '$(srcdir)/corpus/fuzz_filecfg_risk_domains/*' \
-		-o -path '$(srcdir)/corpus/fuzz_filecfg_config/*' \
-		-o -path '$(srcdir)/corpus/fuzz_filecfg_category/*' \
-		-o -path '$(srcdir)/corpus/fuzz_is_stun_udp/*' \
-		-o -path '$(srcdir)/corpus/fuzz_is_stun_tcp/*' \
-		-o -path '$(srcdir)/corpus/fuzz_libinjection/*' \
-		-o -path '$(srcdir)/corpus/fuzz_dns_parse/*' \
-		-o -path '$(srcdir)/corpus/fuzz_deserialization/*' \
-		-o -path '$(srcdir)/corpus/fuzz_alg_asn1_ber/*' \
-		-o -path '$(srcdir)/corpus/fuzz_http_parse/*' \
-		-o -path '$(srcdir)/corpus/fuzz_tls_client_server_hello/*' \
-		-o -path '$(srcdir)/corpus/fuzz_dga_url/*' \
-		-o -path '$(srcdir)/corpus/fuzz_tls_certificate/*' | xargs -I'{}' cp -r '{}' '$(distdir)/{}'
-	find . -type l -name '*.c' | xargs -I'{}' cp -r '{}' '$(distdir)/{}'
+		-o -path './dictionary.dict' \
+		-o -path './dictionary_tls_certificate.dict' \
+		-o -path './corpus/create_corpus_fuzz_match_custom_category.sh' \
+		-o -path './corpus/fuzz_*.zip' \
+		-o -path './corpus/fuzz_quic_get_crypto_data/*' \
+		-o -path './corpus/fuzz_filecfg_protocols/*' \
+		-o -path './corpus/fuzz_filecfg_categories/*' \
+		-o -path './corpus/fuzz_filecfg_malicious_sha1/*' \
+		-o -path './corpus/fuzz_filecfg_malicious_ja4/*' \
+		-o -path './corpus/fuzz_filecfg_risk_domains/*' \
+		-o -path './corpus/fuzz_filecfg_config/*' \
+		-o -path './corpus/fuzz_filecfg_category/*' \
+		-o -path './corpus/fuzz_is_stun_udp/*' \
+		-o -path './corpus/fuzz_is_stun_tcp/*' \
+		-o -path './corpus/fuzz_libinjection/*' \
+		-o -path './corpus/fuzz_dns_parse/*' \
+		-o -path './corpus/fuzz_deserialization/*' \
+		-o -path './corpus/fuzz_alg_asn1_ber/*' \
+		-o -path './corpus/fuzz_http_parse/*' \
+		-o -path './corpus/fuzz_tls_client_server_hello/*' \
+		-o -path './corpus/fuzz_dga_url/*' \
+		-o -path './corpus/fuzz_tls_certificate/*' | xargs -I'{}' cp -r '{}' "$$dst/{}"
+	dst=`cd '$(distdir)' && pwd` && cd '$(srcdir)' && \
+	find . -type l -name '*.c' | xargs -I'{}' cp -r '{}' "$$dst/{}"
 
 all: corpus dictionaries
