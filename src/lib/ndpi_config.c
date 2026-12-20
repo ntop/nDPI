@@ -284,6 +284,10 @@ const struct cfg_param cfg_params[] = {
   { NULL,            "lru.signal.ttl",                          "300", "0", "16777215", CFG_PARAM_INT, __OFF(lru[NDPI_LRUCACHE_SIGNAL].ttl), NULL },
   { NULL,            "lru.signal.scope",                        "0", "0", "1", CFG_PARAM_INT, __OFF(lru[NDPI_LRUCACHE_SIGNAL].scope), clbk_only_with_global_ctx },
 
+  { NULL,            "lru.ftp.size",                            "1024", "0", "16777215", CFG_PARAM_INT, __OFF(lru[NDPI_LRUCACHE_FTP].num_entries), NULL },
+  { NULL,            "lru.ftp.ttl",                             "60", "0", "16777215", CFG_PARAM_INT, __OFF(lru[NDPI_LRUCACHE_FTP].ttl), NULL },
+  { NULL,            "lru.ftp.scope",                           "0", "0", "1", CFG_PARAM_INT, __OFF(lru[NDPI_LRUCACHE_FTP].scope), clbk_only_with_global_ctx },
+
   { NULL, NULL, NULL, NULL, NULL, 0, -1, NULL },
 };
 

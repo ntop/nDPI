@@ -4695,6 +4695,7 @@ const char *ndpi_lru_cache_idx_to_name(lru_cache_type idx)
     [NDPI_LRUCACHE_MSTEAMS]    = "msteams",
     [NDPI_LRUCACHE_FPC_DNS]    = "fpc_dns",
     [NDPI_LRUCACHE_SIGNAL]     = "signal",
+    [NDPI_LRUCACHE_FTP]        = "ftp",
   };
 
   if(idx < 0 || idx >= NDPI_LRUCACHE_MAX || names[idx] == NULL)
