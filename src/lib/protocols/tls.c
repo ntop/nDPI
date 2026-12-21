@@ -1506,19 +1506,10 @@ static int process_tls_handshake_fragments(struct ndpi_detection_module_struct *
       if(message->handshake_buffer_used > NDPI_TLS_MAX_HANDSHAKE_MESSAGE_LEN - copy_len)
         return -1;
 
-      if(message->handshake_buffer_len < message->handshake_buffer_used + copy_len) {
-        u_int new_len = message->handshake_buffer_len ? message->handshake_buffer_len * 2 : 256;
-
-        if(new_len < message->handshake_buffer_used + copy_len)
-          new_len = message->handshake_buffer_used + copy_len;
-        if(new_len > NDPI_TLS_MAX_HANDSHAKE_MESSAGE_LEN)
-          new_len = NDPI_TLS_MAX_HANDSHAKE_MESSAGE_LEN;
-
-        u_int8_t *new_buffer = ndpi_realloc(message->handshake_buffer, new_len);
-        if(new_buffer == NULL)
+      if(message->handshake_buffer == NULL) {
+        message->handshake_buffer = ndpi_malloc(4);
+        if(message->handshake_buffer == NULL)
           return -1;
-        message->handshake_buffer = new_buffer;
-        message->handshake_buffer_len = new_len;
       }
 
       memcpy(&message->handshake_buffer[message->handshake_buffer_used], payload, copy_len);
@@ -1535,27 +1526,18 @@ static int process_tls_handshake_fragments(struct ndpi_detection_module_struct *
          message->handshake_buffer[3]);
       if(message->handshake_message_len > NDPI_TLS_MAX_HANDSHAKE_MESSAGE_LEN)
         return -1;
+
+      u_int8_t *new_buffer = ndpi_realloc(message->handshake_buffer,
+                                          message->handshake_message_len);
+      if(new_buffer == NULL)
+        return -1;
+      message->handshake_buffer = new_buffer;
     }
 
     needed = message->handshake_message_len - message->handshake_buffer_used;
     copy_len = ndpi_min(needed, payload_len);
     if(message->handshake_buffer_used > NDPI_TLS_MAX_HANDSHAKE_MESSAGE_LEN - copy_len)
       return -1;
-
-    if(message->handshake_buffer_len < message->handshake_buffer_used + copy_len) {
-      u_int new_len = message->handshake_buffer_len ? message->handshake_buffer_len * 2 : 256;
-
-      if(new_len < message->handshake_buffer_used + copy_len)
-        new_len = message->handshake_buffer_used + copy_len;
-      if(new_len > NDPI_TLS_MAX_HANDSHAKE_MESSAGE_LEN)
-        new_len = NDPI_TLS_MAX_HANDSHAKE_MESSAGE_LEN;
-
-      u_int8_t *new_buffer = ndpi_realloc(message->handshake_buffer, new_len);
-      if(new_buffer == NULL)
-        return -1;
-      message->handshake_buffer = new_buffer;
-      message->handshake_buffer_len = new_len;
-    }
 
     memcpy(&message->handshake_buffer[message->handshake_buffer_used], payload, copy_len);
     message->handshake_buffer_used += copy_len;
