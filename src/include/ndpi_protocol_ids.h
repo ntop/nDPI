@@ -538,7 +538,7 @@ typedef enum {
     before allocating a new identifier please fill up
     one of those named NDPI_PROTOCOL_FREE_XXX and not used
     (placeholders to avoid protocol renumbering).
-    Ids 512-575 are reserved: see NDPI_ENTERPRISE_PROTOCOL_ID_FIRST
+    Ids 800-900 are reserved: see NDPI_ENTERPRISE_PROTOCOL_ID_FIRST
   */
 
   /* IMPORTANT: DO NOT ADD A "_LAST" or "_MAX" ENTRY HERE!!!
@@ -548,9 +548,9 @@ typedef enum {
 
 /*
   Ids reserved for the protocols available only in the enterprise version: do NOT
-  use them for public protocols! After 511, the next public id is 576
+  use them for public protocols! After 799, the next public id is 901
 */
-#define NDPI_ENTERPRISE_PROTOCOL_ID_FIRST	512
-#define NDPI_ENTERPRISE_PROTOCOL_ID_LAST	575
+#define NDPI_ENTERPRISE_PROTOCOL_ID_FIRST	800
+#define NDPI_ENTERPRISE_PROTOCOL_ID_LAST	900
 
 #endif /* __NDPI_PROTOCOL_IDS_H__ */
