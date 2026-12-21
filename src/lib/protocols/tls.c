@@ -1481,6 +1481,11 @@ static int check_tls_type_and_version(const u_int8_t *buf, u_int16_t buf_len)
 
 /* **************************************** */
 
+/*
+ * TLS uses a uint24 handshake-body length (maximum 2^24 - 1 bytes).
+ * Keep a lower implementation bound to limit DPI memory consumption when
+ * parsing untrusted input; the bound includes the four-byte handshake header.
+ */
 #define NDPI_TLS_MAX_HANDSHAKE_MESSAGE_LEN (1024 * 1024)
 
 static int process_tls_handshake_fragments(struct ndpi_detection_module_struct *ndpi_struct,
