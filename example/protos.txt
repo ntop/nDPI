@@ -54,9 +54,9 @@ ip:213.75.170.11/32:443@CustomProtocol=60000
 ip:8.248.73.247:443@AmazonPrime=60001
 ip:54.80.47.130@AmazonPrime=60001
 
-ip:3.3.3.3:443@CustomProtocolA=798
-ip:3.3.3.3:444@CustomProtocolB=799
-ip:3.3.3.3:446@CustomProtocolC=800
+ip:3.3.3.3:443@CustomProtocolA=1001
+ip:3.3.3.3:444@CustomProtocolB=1002
+ip:3.3.3.3:446@CustomProtocolC=1003
 
 ipv6:[3ffe:507:0:1:200:86ff:fe05:80da]@CustomProtocolD=1024
 ipv6:[247f:855b:5e16:3caf::]/64:100@CustomProtocolE=2048
