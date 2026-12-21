@@ -222,7 +222,7 @@ typedef struct ndpi_flow_info {
   u_int32_t src2dst_packets, dst2src_packets;
   u_int32_t has_human_readeable_strings;
   char human_readeable_string_buffer[32];
-  struct ndpi_risk_information risk_infos[MAX_NUM_RISK_INFOS];
+  struct ndpi_risk_message risk_messages[MAX_NUM_RISK_INFOS];
   u_int8_t num_risk_infos;
 
   // result only, not used for flow identification

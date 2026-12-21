@@ -1499,9 +1499,9 @@ struct tls_heuristics {
   u_int8_t is_safari_tls:1, is_firefox_tls:1, is_chrome_tls:1, notused:5;
 };
 
-struct ndpi_risk_information {
+struct ndpi_risk_message {
   ndpi_risk_enum id;
-  char *info;
+  char *message;
 };
 
 struct ndpi_metadata_monitoring {
@@ -1816,7 +1816,7 @@ struct ndpi_flow_core_struct {
   u_int8_t ip_risk_mask_evaluated:1, host_risk_mask_evaluated:1, tree_risk_checked:1, _notused:5;
   ndpi_risk risk_mask; /* Stores the flow risk mask for flow peers */
   ndpi_risk risk, risk_shadow; /* Issues found with this flow [bitmask of ndpi_risk] */
-  struct ndpi_risk_information risk_infos[MAX_NUM_RISK_INFOS]; /* String that contains information about the risks found */
+  struct ndpi_risk_message risk_messages[MAX_NUM_RISK_INFOS]; /* String that contains information about the risks found */
   u_int8_t num_risk_infos;
   struct ndpi_dissector_bitmask excluded_dissectors_bitmask;
 
