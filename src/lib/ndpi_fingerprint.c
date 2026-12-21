@@ -376,7 +376,7 @@ char* ndpi_compute_ndpi_flow_fingerprint(struct ndpi_detection_module_struct *nd
 /* **************************************** */
 
 /*
-  TLSF-C, TLSF-S and TLSF-CS: see TLSF/README.md, TLSF/TLSF-CS.md and TLSF/FLOW.md
+  TLSF-C, TLSF-S and the flow hash (tlsf_cs): see TLSF/TLSF-C.md, TLSF/TLSF-S.md and TLSF/FLOW.md
   (https://github.com/ntop/fingerprint). All hashes are MurmurHash3_x86_32, seed 0.
 */
 
@@ -385,22 +385,26 @@ char* ndpi_compute_ndpi_flow_fingerprint(struct ndpi_detection_module_struct *nd
 #define TLSF_G_GROUPS   0x04
 #define TLSF_G_SIGALGS  0x08
 #define TLSF_G_VERSIONS 0x10
-#define TLSF_BUF_LEN    (3 * 2 * MAX_NUM_JA) /* Worst case: 3 lists of MAX_NUM_JA u16s (768); server <= 518 */
+#define TLSF_SEP        0x0000 /* between two lists of one hash input */
+#define TLSF_BUF_LEN    (3 * 2 * MAX_NUM_JA + 8) /* Worst case: 3 lists of MAX_NUM_JA u16s, 2 separators and g; server <= 518 */
 #define TLSF_N_BLOCKS   8
 
-/* Extension tier (registry v8, TLSF/README.md Appendix B): E, A, P, or L (default) */
-static char tlsf_tier(u_int16_t t) {
+/* Extension class (registry v9, TLSF/TLSF-C.md Appendix B): excluded, app, or lib (default) */
+#define TLSF_EXCLUDED 'E'
+#define TLSF_APP      'A'
+#define TLSF_LIB      'L'
+
+static char tlsf_class(u_int16_t t) {
   switch(t) {
   case 0x0000: case 0x0015: case 0x0023: case 0x0029: case 0x002A: case 0x002C:
   case 0x001B: case 0x002D: case 0x003A: case 0xFE0D: case 0xFFCE: case 0x754F: case 0x7550:
-    return('E');
+  case 0x000A: case 0x000D: case 0x002B: case 0x0033: /* contents hashed in lib and policy (v9) */
+    return(TLSF_EXCLUDED);
   case 0x0001: case 0x0005: case 0x000E: case 0x0010: case 0x0011: case 0x0012:
   case 0x002F: case 0x0031: case 0x3374: case 0x4469: case 0x44CD:
-    return('A');
-  case 0x000A: case 0x000D: case 0x002B: case 0x0033:
-    return('P');
+    return(TLSF_APP);
   default:
-    return('L');
+    return(TLSF_LIB);
   }
 }
 
@@ -429,12 +433,12 @@ static void tlsf_put_list(u_int8_t *b, u_int *n, const u_int16_t *v, u_int16_t n
       tlsf_put16(b, n, v[i]);
 }
 
-/* The extension types of one tier, sorted, without GREASE */
-static void tlsf_put_types(u_int8_t *b, u_int *n, const u_int16_t *types, u_int16_t num, char tier) {
+/* The extension types of one class, sorted, without GREASE */
+static void tlsf_put_types(u_int8_t *b, u_int *n, const u_int16_t *types, u_int16_t num, char ext_class) {
   u_int16_t i, k = 0, tmp[MAX_NUM_JA];
 
   for(i=0; (i<num) && (i<MAX_NUM_JA); i++)
-    if(!ndpi_is_grease_value(types[i]) && (tlsf_tier(types[i]) == tier))
+    if(!ndpi_is_grease_value(types[i]) && (tlsf_class(types[i]) == ext_class))
       tmp[k++] = types[i];
 
   qsort(tmp, k, sizeof(tmp[0]), tlsf_cmp_u16);
@@ -457,11 +461,11 @@ static u_int32_t tlsf_hash(const u_int8_t *b, u_int n) {
 
 /* ****************************************** */
 
-/* TLSF-C: "lib_ext-lib_algs-policy-app_ext", 8 hex digits each (out_len >= 36) */
+/* TLSF-C: "lib-policy-app_ext", 8 hex digits each (out_len >= 27) */
 void ndpi_compute_tlsf_client(const ndpi_tls_client_info *c, char *out, u_int out_len) {
   u_int8_t b[TLSF_BUF_LEN], g;
   u_int n;
-  u_int32_t lib_ext, lib_algs, policy, app_ext;
+  u_int32_t lib, policy, app_ext;
 
   g = c->grease_flags /* GREASE already removed while parsing */
     | tlsf_has_grease(c->cipher, c->num_ciphers, TLSF_G_CIPHER)
@@ -470,26 +474,26 @@ void ndpi_compute_tlsf_client(const ndpi_tls_client_info *c, char *out, u_int ou
     | tlsf_has_grease(c->signature_algorithm, c->num_signature_algorithms, TLSF_G_SIGALGS)
     | tlsf_has_grease(c->supported_version, c->num_supported_versions, TLSF_G_VERSIONS);
 
-  n = 0, tlsf_put_types(b, &n, c->tls_extension, c->num_tls_extensions, 'L');
-  lib_ext = tlsf_hash(b, n);
-
-  n = 0;
+  /* Sorted lib extension types, groups, signature algorithms, GREASE flags */
+  n = 0, tlsf_put_types(b, &n, c->tls_extension, c->num_tls_extensions, TLSF_LIB);
+  tlsf_put16(b, &n, TLSF_SEP);
   tlsf_put_list(b, &n, c->supported_group, c->num_supported_groups);
+  tlsf_put16(b, &n, TLSF_SEP);
   tlsf_put_list(b, &n, c->signature_algorithm, c->num_signature_algorithms);
   b[n++] = g;
-  lib_algs = tlsf_hash(b, n);
+  lib = tlsf_hash(b, n);
 
   n = 0;
   tlsf_put_list(b, &n, c->cipher, c->num_ciphers);
+  tlsf_put16(b, &n, TLSF_SEP);
   tlsf_put_list(b, &n, c->supported_version, c->num_supported_versions);
-  tlsf_put_types(b, &n, c->tls_extension, c->num_tls_extensions, 'P');
   policy = tlsf_hash(b, n);
 
   /* SNI is not hashed: it does not say which software the client is */
-  n = 0, tlsf_put_types(b, &n, c->tls_extension, c->num_tls_extensions, 'A');
+  n = 0, tlsf_put_types(b, &n, c->tls_extension, c->num_tls_extensions, TLSF_APP);
   app_ext = tlsf_hash(b, n);
 
-  ndpi_snprintf(out, out_len, "%08x-%08x-%08x-%08x", lib_ext, lib_algs, policy, app_ext);
+  ndpi_snprintf(out, out_len, "%08x-%08x-%08x", lib, policy, app_ext);
 }
 
 /* ****************************************** */
@@ -515,7 +519,8 @@ void ndpi_compute_tlsf_server(const ndpi_tls_server_info *s, char *out, u_int ou
     tlsf_put16(b, &n, s->key_share_group[0]);
 
   for(i=0; (i<s->num_tls_extensions) && (i<MAX_NUM_JA); i++)
-    tmp[k++] = s->tls_extension[i];
+    if(tlsf_class(s->tls_extension[i]) != TLSF_EXCLUDED) /* Same classes as TLSF-C */
+      tmp[k++] = s->tls_extension[i];
 
   qsort(tmp, k, sizeof(tmp[0]), tlsf_cmp_u16);
   for(i=0; i<k; i++)
@@ -527,7 +532,7 @@ void ndpi_compute_tlsf_server(const ndpi_tls_server_info *s, char *out, u_int ou
 /* ****************************************** */
 
 /*
-  TLSF-CS (the flow_hash of TLSF/FLOW.md): hash of the string of the first TLSF_N_BLOCKS TLS blocks
+  The flow hash (tlsf_cs, TLSF/FLOW.md): hash of the string of the first TLSF_N_BLOCKS TLS blocks
   of both directions. It needs --cfg=tls,max_num_blocks_to_analyze,8 and, to be comparable with the
   specification, --cfg=tls,metadata.ndpifp_ignore_sni_tls_extn,1 and
   --cfg=tls,metadata.ja_ignore_ephemeral_tls_extn,1. Computed once.
