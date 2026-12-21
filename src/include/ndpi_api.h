@@ -2665,6 +2665,7 @@ extern "C" {
 				 u_int32_t epoch_now, u_int32_t ttl);
   bool ndpi_address_cache_dump(struct ndpi_address_cache *cache, char *path, u_int32_t epoch_now);
   u_int32_t ndpi_address_cache_restore(struct ndpi_address_cache *cache, char *path, u_int32_t epoch_now);
+  u_int32_t ndpi_address_cache_restore_file(struct ndpi_address_cache *cache, FILE *fd, u_int32_t epoch_now);
 
 
   bool ndpi_cache_address(struct ndpi_detection_module_struct *ndpi_struct,
