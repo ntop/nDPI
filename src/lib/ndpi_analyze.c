@@ -1185,6 +1185,16 @@ void ndpi_hw_free(struct ndpi_hw_struct *hw) {
 */
 int ndpi_hw_add_value(struct ndpi_hw_struct *hw, const u_int64_t _value, double *forecast,  double *confidence_band) {
   if(hw->num_values < hw->params.num_season_periods) {
+    if(hw->y == NULL) {
+      if(hw->s == NULL)
+        return(-1); /* ndpi_hw_init() failed */
+
+      /* Reallocate the learning buffer freed after the previous learning phase */
+      hw->y = (u_int64_t*)ndpi_calloc(hw->params.num_season_periods, sizeof(u_int64_t));
+      if(hw->y == NULL)
+        return(-1);
+    }
+
     hw->y[hw->num_values++] = _value;
 
     *forecast = 0;
