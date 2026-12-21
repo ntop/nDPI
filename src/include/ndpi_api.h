@@ -1918,6 +1918,11 @@ extern "C" {
   ndpi_serialization_type ndpi_deserialize_get_item_type(ndpi_deserializer *deserializer, ndpi_serialization_type *key_type);
   int ndpi_deserialize_next(ndpi_deserializer *deserializer);
 
+  /* TLV: key and value of the current item in one pass (the get_item_type/key/value/next calls
+     decode the types and sizes again each time), without moving: then ndpi_deserialize_next_item() */
+  int ndpi_deserialize_get_item(ndpi_deserializer *deserializer, ndpi_deserialized_item *item);
+  int ndpi_deserialize_next_item(ndpi_deserializer *deserializer, const ndpi_deserialized_item *item);
+
   int ndpi_deserialize_key_uint32(ndpi_deserializer *deserializer, u_int32_t *key);
   int ndpi_deserialize_key_string(ndpi_deserializer *deserializer, ndpi_string *key);
 

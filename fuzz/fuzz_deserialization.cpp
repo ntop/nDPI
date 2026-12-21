@@ -129,6 +129,95 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     }
   }
 
+  /* 4) The one-pass item API must read the same items as the calls above:
+   *    walk the stream with both and abort at the first difference */
+  {
+    ndpi_deserializer d_old, d_new;
+
+    if(ndpi_init_deserializer_buf(&d_old, buf, size) == 0 &&
+       ndpi_init_deserializer_buf(&d_new, buf, size) == 0) {
+      ndpi_private_deserializer *p_old = (ndpi_private_deserializer *)&d_old;
+      ndpi_private_deserializer *p_new = (ndpi_private_deserializer *)&d_new;
+      ndpi_serialization_type kt, et;
+      ndpi_deserialized_item item;
+      unsigned int guard = 0;
+
+      while(guard++ < 1024) {
+        int krc = 0, vrc = 0, rc_old, rc_new;
+
+        et = ndpi_deserialize_get_item_type(&d_old, &kt);
+        rc_new = ndpi_deserialize_get_item(&d_new, &item);
+
+        if(et == ndpi_serialization_unknown) {
+          if(rc_new != -1) abort(); /* End of the items for both */
+          break;
+        }
+
+        /* A truncated item: both report it (the old calls on the key or the value) */
+        if(kt == ndpi_serialization_string) {
+          ndpi_string ks;
+          krc = ndpi_deserialize_key_string(&d_old, &ks);
+          if(rc_new == 0 && (item.key_type != kt || item.key_str.str_len != ks.str_len ||
+                             (ks.str_len && memcmp(item.key_str.str, ks.str, ks.str_len))))
+            abort();
+        } else if(kt == ndpi_serialization_uint32) {
+          u_int32_t k32;
+          krc = ndpi_deserialize_key_uint32(&d_old, &k32);
+          if(rc_new == 0 && krc == 0 && (item.key_type != kt || item.key_id != k32))
+            abort();
+        } else if(rc_new == 0 && item.key_type != kt)
+          abort();
+
+        switch(et) {
+        case ndpi_serialization_uint32: {
+          u_int32_t v; vrc = ndpi_deserialize_value_uint32(&d_old, &v);
+          if(rc_new == 0 && (item.value_type != et || item.value.uint32_value != v)) abort();
+          break;
+        }
+        case ndpi_serialization_uint64: {
+          u_int64_t v; vrc = ndpi_deserialize_value_uint64(&d_old, &v);
+          if(rc_new == 0 && (item.value_type != et || item.value.uint64_value != v)) abort();
+          break;
+        }
+        case ndpi_serialization_int32: {
+          int32_t v; vrc = ndpi_deserialize_value_int32(&d_old, &v);
+          if(rc_new == 0 && (item.value_type != et || item.value.int32_value != v)) abort();
+          break;
+        }
+        case ndpi_serialization_int64: {
+          int64_t v; vrc = ndpi_deserialize_value_int64(&d_old, &v);
+          if(rc_new == 0 && (item.value_type != et || item.value.int64_value != v)) abort();
+          break;
+        }
+        case ndpi_serialization_float: {
+          float v; vrc = ndpi_deserialize_value_float(&d_old, &v);
+          if(rc_new == 0 && (item.value_type != et || memcmp(&item.value.float_value, &v, sizeof(v)))) abort();
+          break;
+        }
+        case ndpi_serialization_string: {
+          ndpi_string vs; vrc = ndpi_deserialize_value_string(&d_old, &vs);
+          if(rc_new == 0 && (item.value_type != et || item.value.string_value.str_len != vs.str_len ||
+                             (vs.str_len && memcmp(item.value.string_value.str, vs.str, vs.str_len))))
+            abort();
+          break;
+        }
+        default:
+          if(rc_new == 0 && item.value_type != et) abort();
+          break;
+        }
+
+        /* Same position after the move (or both fail on a truncated item) */
+        rc_old = ndpi_deserialize_next(&d_old);
+        if(rc_new == 0) rc_new = ndpi_deserialize_next_item(&d_new, &item);
+
+        if((rc_old == 0) != (rc_new == 0)) abort();
+        if(rc_old != 0) break;
+        if(p_old->status.buffer.size_used != p_new->status.buffer.size_used) abort();
+        (void)krc, (void)vrc;
+      }
+    }
+  }
+
   free(buf);
 
   return 0;

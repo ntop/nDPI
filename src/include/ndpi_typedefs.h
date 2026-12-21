@@ -2215,6 +2215,24 @@ typedef struct {
   u_int16_t str_len;
 } ndpi_string;
 
+/* A TLV item (key and value) read in one pass: see ndpi_deserialize_get_item() */
+typedef struct {
+  ndpi_serialization_type key_type;   /* As ndpi_deserialize_get_item_type(): uint32 or string */
+  ndpi_serialization_type value_type; /* As ndpi_deserialize_get_item_type(): uint8/uint16 as uint32, int8/int16 as int32 */
+  u_int32_t key_id;                   /* key_type uint32 */
+  ndpi_string key_str;                /* key_type string (not NUL-terminated, points into the buffer) */
+  union {
+    u_int32_t uint32_value;
+    int32_t int32_value;
+    u_int64_t uint64_value;
+    int64_t int64_value;
+    float float_value;
+    double double_value;
+    ndpi_string string_value;         /* value_type string (not NUL-terminated, points into the buffer) */
+  } value;
+  u_int32_t size;                     /* Bytes of the whole item, see ndpi_deserialize_next_item() */
+} ndpi_deserialized_item;
+
 /* **************************************** */
 
 struct ndpi_analyze_struct {

@@ -2905,6 +2905,138 @@ int ndpi_deserialize_next(ndpi_deserializer *_deserializer) {
 
 /* ********************************** */
 
+/*
+ * Read the key and the value of the current TLV item in one pass, without moving
+ * to the next one (ndpi_deserialize_next_item(), the item can still be cloned).
+ * Same result as ndpi_deserialize_get_item_type() + ndpi_deserialize_key_*() +
+ * ndpi_deserialize_value_*() + ndpi_deserialize_next(), which decode the types
+ * and the sizes of the item again at each call.
+ * Return 0 when read, -1 when there are no more items (as
+ * ndpi_deserialize_get_item_type() returning ndpi_serialization_unknown), -2 when
+ * the item is truncated.
+ */
+int ndpi_deserialize_get_item(ndpi_deserializer *_deserializer,
+                              ndpi_deserialized_item *item) {
+  ndpi_private_deserializer *deserializer = (ndpi_private_deserializer *) _deserializer;
+  ndpi_serialization_type kt, et;
+  u_int32_t offset;
+  int key_size, value_size;
+  u_int16_t v16;
+  int16_t i16;
+  u_int8_t v8;
+  int8_t i8;
+
+  memset(item, 0, sizeof(*item));
+
+  if(deserializer->status.buffer.size_used >= deserializer->buffer.size)
+    return(-1);
+
+  kt = ndpi_deserialize_get_key_subtype(deserializer);
+  et = ndpi_deserialize_get_value_subtype(deserializer);
+
+  if(et == ndpi_serialization_unknown)
+    return(-1);
+
+  offset = deserializer->status.buffer.size_used + sizeof(u_int8_t) /* type */;
+
+  key_size = ndpi_deserialize_get_single_size(deserializer, kt, offset);
+  if(key_size < 0) return(-2);
+
+  value_size = ndpi_deserialize_get_single_size(deserializer, et, offset + key_size);
+  if(value_size < 0) return(-2);
+
+  item->size = sizeof(u_int8_t) + key_size + value_size;
+
+  /* Key: uint32 (compressed to uint8/uint16) or string */
+  item->key_type = kt;
+
+  switch(kt) {
+  case ndpi_serialization_uint8:
+    ndpi_deserialize_single_uint8(deserializer, offset, &v8);
+    item->key_id = v8, item->key_type = ndpi_serialization_uint32;
+    break;
+  case ndpi_serialization_uint16:
+    ndpi_deserialize_single_uint16(deserializer, offset, &v16);
+    item->key_id = v16, item->key_type = ndpi_serialization_uint32;
+    break;
+  case ndpi_serialization_uint32:
+    ndpi_deserialize_single_uint32(deserializer, offset, &item->key_id);
+    break;
+  case ndpi_serialization_string:
+    ndpi_deserialize_single_string(deserializer, offset, &item->key_str);
+    break;
+  default:
+    break; /* Not a valid key: left to the caller, as ndpi_deserialize_get_item_type() */
+  }
+
+  /* Value: 8/16 bit types widened as ndpi_deserialize_get_item_type() reports them */
+  offset += key_size;
+  item->value_type = et;
+
+  switch(et) {
+  case ndpi_serialization_uint8:
+    ndpi_deserialize_single_uint8(deserializer, offset, &v8);
+    item->value.uint32_value = v8, item->value_type = ndpi_serialization_uint32;
+    break;
+  case ndpi_serialization_uint16:
+    ndpi_deserialize_single_uint16(deserializer, offset, &v16);
+    item->value.uint32_value = v16, item->value_type = ndpi_serialization_uint32;
+    break;
+  case ndpi_serialization_uint32:
+    ndpi_deserialize_single_uint32(deserializer, offset, &item->value.uint32_value);
+    break;
+  case ndpi_serialization_uint64:
+    ndpi_deserialize_single_uint64(deserializer, offset, &item->value.uint64_value);
+    break;
+  case ndpi_serialization_int8:
+    ndpi_deserialize_single_int8(deserializer, offset, &i8);
+    item->value.int32_value = i8, item->value_type = ndpi_serialization_int32;
+    break;
+  case ndpi_serialization_int16:
+    ndpi_deserialize_single_int16(deserializer, offset, &i16);
+    item->value.int32_value = i16, item->value_type = ndpi_serialization_int32;
+    break;
+  case ndpi_serialization_int32:
+    ndpi_deserialize_single_int32(deserializer, offset, &item->value.int32_value);
+    break;
+  case ndpi_serialization_int64:
+    ndpi_deserialize_single_int64(deserializer, offset, &item->value.int64_value);
+    break;
+  case ndpi_serialization_float:
+    ndpi_deserialize_single_float(deserializer, offset, &item->value.float_value);
+    break;
+  case ndpi_serialization_double:
+    ndpi_deserialize_single_double(deserializer, offset, &item->value.double_value);
+    break;
+  case ndpi_serialization_string:
+    ndpi_deserialize_single_string(deserializer, offset, &item->value.string_value);
+    break;
+  default:
+    break; /* End of record/block/list: no value */
+  }
+
+  return(0);
+}
+
+/* ********************************** */
+
+/* Move to the item after the one read by ndpi_deserialize_get_item() (no decoding) */
+int ndpi_deserialize_next_item(ndpi_deserializer *_deserializer,
+                               const ndpi_deserialized_item *item) {
+  ndpi_private_deserializer *deserializer = (ndpi_private_deserializer *) _deserializer;
+
+  if((item->size == 0) ||
+     (deserializer->status.buffer.size_used >= deserializer->buffer.size) ||
+     (item->size > (deserializer->buffer.size - deserializer->status.buffer.size_used)))
+    return(-2);
+
+  deserializer->status.buffer.size_used += item->size;
+
+  return(0);
+}
+
+/* ********************************** */
+
 int ndpi_deserialize_key_uint32(ndpi_deserializer *_deserializer,
 				u_int32_t *key) {
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
