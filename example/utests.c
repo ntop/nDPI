@@ -468,6 +468,7 @@ static void hwResetUnitTest() {
     ndpi_hw_add_value(&hw, v[i], &prediction, &confidence_band);
   }
   ndpi_hw_reset(&hw);
+  assert(hw.y == NULL);
 
   for(i=0; i<num; i++) {
     double p1, c1, p2, c2;
