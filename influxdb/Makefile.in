@@ -29,8 +29,9 @@ distclean: clean
 	$(RM) Makefile
 
 distdir:
-	find $(srcdir) -type f -name '*.c' \
-		-o -name '*.txt' | xargs -I'{}' cp '{}' '$(distdir)/{}'
+	dst=`cd '$(distdir)' && pwd` && cd '$(srcdir)' && \
+	find . -type f -name '*.c' \
+		-o -name '*.txt' | xargs -I'{}' cp '{}' "$$dst/{}"
 
 install:
 	@echo -n ""
