@@ -53,6 +53,31 @@ USE_HOST_LIBGCRYPT   = @USE_HOST_LIBGCRYPT@
 PLUGINS_HOST_EXPORT  = @PLUGINS_HOST_EXPORT@
 NM                   = @NDPI_NM@
 
+#
+# Enterprise build (note that objects are all built in this directory)
+#
+ENTERPRISE_DIR = @ENTERPRISE_DIR@
+ifneq ($(ENTERPRISE_DIR),)
+ENT_SRCDIR := $(ENTERPRISE_DIR)/src/lib
+SRC_SUBDIRS := . protocols
+ENT_SOURCES := $(strip $(foreach d,$(SRC_SUBDIRS),$(wildcard $(ENT_SRCDIR)/$(d)/*.c)))
+# Paths relative to src/lib
+src_relpaths = $(patsubst ./%,%,$(foreach d,$(SRC_SUBDIRS),$(patsubst $(1)/$(d)/%,$(d)/%,$(wildcard $(1)/$(d)/*.c))))
+ENT_RELPATHS := $(call src_relpaths,$(ENT_SRCDIR))
+PUB_RELPATHS := $(call src_relpaths,$(srcdir))
+# Same name of a public file but different path
+ENT_BAD := $(strip $(foreach f,$(ENT_RELPATHS),$(if $(filter $(notdir $(f)),$(notdir $(PUB_RELPATHS))),$(if $(filter $(f),$(PUB_RELPATHS)),,$(f)))))
+ifneq ($(ENT_BAD),)
+$(error Enterprise sources with the same name of a public file in a different path: $(ENT_BAD))
+endif
+# Same name in two private paths
+ENT_DUPS := $(strip $(foreach n,$(sort $(notdir $(ENT_RELPATHS))),$(if $(word 2,$(filter $(n) %/$(n),$(ENT_RELPATHS))),$(filter $(n) %/$(n),$(ENT_RELPATHS)))))
+ifneq ($(ENT_DUPS),)
+$(error Enterprise sources with the same name in different paths: $(ENT_DUPS))
+endif
+OBJECTS := $(sort $(OBJECTS) $(notdir $(ENT_SOURCES:.c=.o)))
+endif
+
 ifneq ($(USE_HOST_LIBGCRYPT),0)
 TMP_OBJS := $(OBJECTS)
 OBJECTS   = $(filter-out gcrypt_light.o,$(TMP_OBJS))
@@ -112,7 +137,15 @@ $(OBJECTS): $(top_builddir)/src/include/ndpi_config.h $(top_builddir)/src/includ
 DEPFLAGS = -MMD -MP -MT $@ -MF $(@:.o=.d)
 -include $(wildcard *.d)
 
-$(NDPI_LIB_STATIC): $(OBJECTS)
+# The list of objects might change without any object being newer than the
+# libraries (i.e. a source file removed, mainly in the enterprise sources):
+# rebuild them in that case, too
+objects.list: FORCE
+	@echo '$(OBJECTS)' | cmp -s - $@ || echo '$(OBJECTS)' > $@
+
+FORCE:
+
+$(NDPI_LIB_STATIC): $(OBJECTS) objects.list
 	   $(RM) $@
 	   $(AR) rc $@ $(OBJECTS)
 	   $(RANLIB) $@      
@@ -123,16 +156,27 @@ libndpi.dynlist: $(NDPI_LIB_STATIC)
 	  echo "};"; } > $@.tmp
 	mv $@.tmp $@
 
-$(NDPI_LIB_SHARED): $(OBJECTS)
+$(NDPI_LIB_SHARED): $(OBJECTS) objects.list
 	$(CC) -shared -fPIC $(AM_CFLAGS) $(CFLAGS) $(SONAME_FLAG) -o $@ $(AM_LDFLAGS) $(LDFLAGS) $(OBJECTS) $(LIBS)
 	ln -fs $(NDPI_LIB_SHARED) $(NDPI_LIB_SHARED_BASE)
 	ln -fs $(NDPI_LIB_SHARED) $(NDPI_LIB_SHARED_BASE).$(NDPI_VERSION_MAJOR)
 
+COMPILE_C = $(CC) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) $(CFLAGS_$(notdir $<)) $(DEPFLAGS) -c $< -o $@
+
 %.o: %.c Makefile
-	$(CC) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) $(CFLAGS_$(notdir $<)) $(DEPFLAGS) -c $< -o $@
+	$(COMPILE_C)
+
+ifneq ($(ENTERPRISE_DIR),)
+# Explicit rules take precedence over the pattern one
+define ENT_RULE
+$(notdir $(1:.c=.o)): $(1) Makefile
+	$$(COMPILE_C)
+endef
+$(foreach f,$(ENT_SOURCES),$(eval $(call ENT_RULE,$(f))))
+endif
 
 clean:
-	$(RM) $(NDPI_LIB_STATIC) $(NDPI_LIB_SHARED) $(OBJECTS) *.o *.d *.so *.so.* *.lo *.dll *.la *.dynlist *.dynlist.tmp
+	$(RM) $(NDPI_LIB_STATIC) $(NDPI_LIB_SHARED) $(OBJECTS) *.o *.d *.so *.so.* *.lo *.dll *.la *.dynlist *.dynlist.tmp objects.list
 	$(RM) $(NDPI_LIB_SHARED_BASE) $(NDPI_LIB_SHARED_BASE).$(NDPI_VERSION_MAJOR)
 	$(RM) -r .libs .deps
 

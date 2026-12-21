@@ -1115,6 +1115,13 @@ void init_meshtastic_dissector(struct ndpi_detection_module_struct *ndpi_struct)
 void init_nebula_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_l2tp_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 
+#ifdef NDPI_ENTERPRISE
+/* Protocols available only in the enterprise version: these functions are
+   implemented in the enterprise sources */
+void ndpi_enterprise_init_protocol_defaults(struct ndpi_detection_module_struct *ndpi_str);
+void ndpi_enterprise_init_dissectors(struct ndpi_detection_module_struct *ndpi_str);
+#endif
+
 enum cfg_param_type {
   CFG_PARAM_ENABLE_DISABLE = 0,
   CFG_PARAM_INT,
