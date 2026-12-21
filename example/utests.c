@@ -1324,6 +1324,12 @@ static void cryptDecryptUnitTest() {
 
   ndpi_free(enc);
   ndpi_free(dec);
+
+  /* A blob that does not decode to a whole number of AES blocks is not a CBC
+     ciphertext: it must be rejected, not decrypted in place */
+  dec = ndpi_quick_decrypt("QUJD" /* 3 bytes once decoded */, 4, &d_len, enc_dec_key);
+  assert(dec == NULL);
+  assert(d_len == 0);
 }
 
 /* *********************************************** */
