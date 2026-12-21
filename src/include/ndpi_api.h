@@ -998,8 +998,12 @@ extern "C" {
    * It can be called only with finalized context, i.e. after having called
    * ndpi_finalize_initialization()
    *
+   * Note that protocol ids might not be consecutive: the returned value is
+   * the size of the protocol id space (i.e. the highest id + 1); some ids
+   * in [0, ndpi_get_num_protocols()) might be unused (with an empty name)
+   *
    * @par     ndpi_mod = the detection module
-   * @return  the number of protocols
+   * @return  the highest protocol id + 1
    *
    */
   u_int ndpi_get_num_protocols(struct ndpi_detection_module_struct *ndpi_mod);

@@ -644,7 +644,8 @@ static u_int16_t __get_proto_id(const struct ndpi_detection_module_struct *ndpi_
   errno = 0;    /* To distinguish success/failure after call */
   val = strtol(proto_name_or_id, &endptr, 10);
   if(errno == 0 && *endptr == '\0' &&
-     (val >= 0 && val < (long)ndpi_str->num_internal_protocols)) {
+     (val >= 0 && val < (long)ndpi_str->num_internal_protocols) &&
+     ndpi_is_valid_protoId(ndpi_str, val) /* Skip unused ids */) {
     return val;
 
   }
