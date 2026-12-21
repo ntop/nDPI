@@ -8009,11 +8009,6 @@ void ndpi_free_flow_data_protos(struct ndpi_flow_struct* flow) {
 	flow->metadata.protos.ssh.key_exchange_method = NULL;
       }
 
-      if(flow->metadata.protos.ssh.pending_kex_algorithms) {
-	ndpi_free(flow->metadata.protos.ssh.pending_kex_algorithms);
-	flow->metadata.protos.ssh.pending_kex_algorithms = NULL;
-      }
-
       if(flow->metadata.protos.ssh.client_hostkey_algorithms) {
 	ndpi_free(flow->metadata.protos.ssh.client_hostkey_algorithms);
 	flow->metadata.protos.ssh.client_hostkey_algorithms = NULL;

@@ -236,60 +236,58 @@ static int ssh_is_classical_kex(const char *method) {
   return(0);
 }
 
-/* Pair the two KEXINIT lists before inspecting the actual negotiated method. */
-static void ssh_check_negotiated_kex(struct ndpi_detection_module_struct *ndpi_struct,
-                                     struct ndpi_flow_struct *flow,
-                                     const char *algorithms, u_int algorithms_len,
-                                     u_int8_t is_client) {
-  char *current_list, *negotiated;
-  const char *client_list, *server_list;
-  char risk_info[128];
+static int ssh_algorithm_list_contains_n(const char *list, size_t list_len,
+                                         const char *algorithm, size_t algorithm_len) {
+  size_t offset = 0;
 
-  if(!algorithms || algorithms_len == 0)
-    return;
-  if(memchr(algorithms, '\0', algorithms_len))
-    return;
+  while(offset < list_len) {
+    size_t token_len = 0;
 
-  current_list = (char*)ndpi_malloc(algorithms_len + 1);
-  if(!current_list)
-    return;
-  memcpy(current_list, algorithms, algorithms_len);
-  current_list[algorithms_len] = '\0';
-
-  if(flow->metadata.protos.ssh.pending_kex_algorithms &&
-     flow->metadata.protos.ssh.pending_kex_is_client == is_client) {
-    ndpi_free(flow->metadata.protos.ssh.pending_kex_algorithms);
-    flow->metadata.protos.ssh.pending_kex_algorithms = NULL;
+    while(offset + token_len < list_len && list[offset + token_len] != ',')
+      token_len++;
+    if(token_len == algorithm_len &&
+       memcmp(list + offset, algorithm, algorithm_len) == 0)
+      return(1);
+    offset += token_len + 1;
   }
 
-  if(!flow->metadata.protos.ssh.pending_kex_algorithms) {
-    flow->metadata.protos.ssh.pending_kex_algorithms = current_list;
-    flow->metadata.protos.ssh.pending_kex_is_client = is_client;
-    return;
-  }
-
-  client_list = is_client ? current_list : flow->metadata.protos.ssh.pending_kex_algorithms;
-  server_list = is_client ? flow->metadata.protos.ssh.pending_kex_algorithms : current_list;
-  negotiated = ssh_negotiate_algorithm(client_list, server_list);
-
-  if(negotiated && ssh_is_classical_kex(negotiated)) {
-    snprintf(risk_info, sizeof(risk_info), "SSH negotiated non-PQ KEX: %s", negotiated);
-    ndpi_set_risk(ndpi_struct, &flow->core, NDPI_NON_PQC, risk_info);
-  }
-
-  if(negotiated)
-    ndpi_free(negotiated);
-  ndpi_free(current_list);
-  ndpi_free(flow->metadata.protos.ssh.pending_kex_algorithms);
-  flow->metadata.protos.ssh.pending_kex_algorithms = NULL;
+  return(0);
 }
 
+static const char *ssh_find_negotiated_kex(const char *client_list, size_t client_list_len,
+                                           const char *server_list, size_t server_list_len,
+                                           size_t *method_len) {
+  size_t offset = 0;
+
+  while(offset < client_list_len) {
+    size_t token_len = 0;
+
+    while(offset + token_len < client_list_len && client_list[offset + token_len] != ',')
+      token_len++;
+    if(token_len > 0 &&
+       ssh_algorithm_list_contains_n(server_list, server_list_len,
+                                     client_list + offset, token_len)) {
+      *method_len = token_len;
+      return(client_list + offset);
+    }
+    offset += token_len + 1;
+  }
+
+  return(NULL);
+}
+
+/* Reuse the SSH metadata list slots for the first proposal; inspect the
+   opposite proposal directly from its KEXINIT packet without copying it. */
 static void ssh_process_kexinit(struct ndpi_detection_module_struct *ndpi_struct,
                                 struct ndpi_flow_struct *flow,
                                 struct ndpi_packet_struct *packet,
                                 u_int8_t is_client) {
   const u_int32_t kex_list_offset = 22;
   u_int32_t kex_list_len;
+  const char *algorithms, *client_list, *server_list, *negotiated;
+  size_t client_list_len, server_list_len, method_len;
+  char **current_list, **peer_list;
+  char method[128], risk_info[128];
 
   if(packet->payload_packet_len < kex_list_offset + sizeof(u_int32_t))
     return;
@@ -299,9 +297,59 @@ static void ssh_process_kexinit(struct ndpi_detection_module_struct *ndpi_struct
      kex_list_len > packet->payload_packet_len - kex_list_offset - sizeof(u_int32_t))
     return;
 
-  ssh_check_negotiated_kex(ndpi_struct, flow,
-                           (const char *)&packet->payload[kex_list_offset + sizeof(u_int32_t)],
-                           kex_list_len, is_client);
+  algorithms = (const char *)&packet->payload[kex_list_offset + sizeof(u_int32_t)];
+  if(memchr(algorithms, '\0', kex_list_len))
+    return;
+
+  current_list = is_client ? &flow->metadata.protos.ssh.client_key_exchange_algorithms :
+                             &flow->metadata.protos.ssh.server_key_exchange_algorithms;
+  peer_list = is_client ? &flow->metadata.protos.ssh.server_key_exchange_algorithms :
+                          &flow->metadata.protos.ssh.client_key_exchange_algorithms;
+
+  /* With SSH data enabled, keep the first metadata lists as before. */
+  if(*current_list && ndpi_struct->cfg.ssh_hassh_data_enabled)
+    return;
+  if(*current_list) {
+    ndpi_free(*current_list);
+    *current_list = NULL;
+  }
+
+  if(!*peer_list) {
+    *current_list = (char *)ndpi_malloc(kex_list_len + 1);
+    if(*current_list) {
+      memcpy(*current_list, algorithms, kex_list_len);
+      (*current_list)[kex_list_len] = '\0';
+    }
+    return;
+  }
+
+  if(is_client) {
+    client_list = algorithms;
+    client_list_len = kex_list_len;
+    server_list = *peer_list;
+    server_list_len = strlen(server_list);
+  } else {
+    client_list = *peer_list;
+    client_list_len = strlen(client_list);
+    server_list = algorithms;
+    server_list_len = kex_list_len;
+  }
+
+  negotiated = ssh_find_negotiated_kex(client_list, client_list_len,
+                                       server_list, server_list_len, &method_len);
+  if(negotiated && method_len < sizeof(method)) {
+    memcpy(method, negotiated, method_len);
+    method[method_len] = '\0';
+    if(ssh_is_classical_kex(method)) {
+      snprintf(risk_info, sizeof(risk_info), "SSH negotiated non-PQ KEX: %s", method);
+      ndpi_set_risk(ndpi_struct, &flow->core, NDPI_NON_PQC, risk_info);
+    }
+  }
+
+  if(!ndpi_struct->cfg.ssh_hassh_data_enabled) {
+    ndpi_free(*peer_list);
+    *peer_list = NULL;
+  }
 }
 
 /* ************************************************************************ */

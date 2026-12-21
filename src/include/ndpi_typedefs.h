@@ -1991,9 +1991,6 @@ struct ndpi_flow_metadata_struct {
       u_int8_t *kexinit_buf;
       u_int16_t kexinit_len, kexinit_expected;
       u_int8_t kexinit_dir;
-      /* Temporary peer KEXINIT list used for negotiated-algorithm risk checks */
-      char *pending_kex_algorithms;
-      u_int8_t pending_kex_is_client;
     } ssh;
 
     struct {
