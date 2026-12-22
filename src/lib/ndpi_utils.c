@@ -6531,34 +6531,39 @@ int ndpi_hkdf_expand_label(int hashalgo, uint8_t *secret, uint32_t secret_len,
 /* ****************************************** */
 
 const char* ndpi_platform_str() {
-#ifdef _WIN32
-return("Windows");
-#endif
+#if defined(_WIN32)
+  // Windows (32-bit and 64-bit)
+  return("Windows");
+  
+#elif defined(__ANDROID__)
+  // Must be checked BEFORE __linux__
+  return("Android");
+  
+#elif defined(__linux__)
+  // Standard Linux
+  return("Linux");
 
-#ifdef __APPLE__
-return("macOS");
+#elif defined(__APPLE__) && defined(__MACH__)
+  // Apple platforms (macOS, iOS, etc.)
+#include <TargetConditionals.h>
+#if TARGET_IPHONE_SIMULATOR == 1
+  return("iOS Simulator");
+#elif TARGET_OS_IPHONE == 1
+  return("iOS");
+#elif TARGET_OS_MAC == 1
+  return("macOS");
 #endif
-
-#ifdef __ANDROID__
-return("Android");
-#endif
-
-#ifdef __linux__
-return("Linux");
-#endif
-
-#ifdef __FreeBSD__
-return("FreeBSD");
-#endif
-
-#ifdef __NetBSD__
-return("NetBSD");
-#endif
-
-#ifdef __OpenBSD__
-return("OpenBSD");
+  
+#elif defined(__FreeBSD__)
+  return("FreeBSD");
+#elif defined(__NetBSD__)
+  return("NetBSD");
+#elif defined(__OpenBSD__)
+  return("OpenBSD");
+#elif defined(__unix__) || defined(__unix)
+  return("Generic Unix");
 #else
-return("unknown");
+  return("Unknown");
 #endif
 }
  
