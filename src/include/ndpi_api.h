@@ -186,6 +186,14 @@ extern "C" {
    */
   u_int32_t ndpi_get_tot_allocated_memory(void);
 
+  /**
+   * Duplicate a memory block of a given length
+   *
+   * @par    orig = pointer to the memory block to duplicate
+   * @par    len  = size in bytes of the block to duplicate
+   * @return the pointer to the newly allocated block, or NULL on failure
+   *
+   */
   void *ndpi_memdup(const uint8_t *orig, size_t len);
 
   /**
@@ -233,8 +241,24 @@ extern "C" {
    */
   u_int16_t ndpi_network_ptree_match(struct ndpi_detection_module_struct *ndpi_struct,
 				     struct in_addr *pin);
+  /**
+   * Same as ndpi_network_ptree_match() but for IPv6 addresses
+   *
+   * @par    ndpi_str = the struct created for the protocol detection
+   * @par    pin      = IPv6 host address (MUST BE in network byte order)
+   * @return the nDPI protocol ID
+   *
+   */
   u_int16_t ndpi_network_ptree6_match(struct ndpi_detection_module_struct *ndpi_str,
 				      struct in6_addr *pin);
+  /**
+   * Return the nDPI protocol id for a generic prefix match
+   *
+   * @par    ndpi_str = the struct created for the protocol detection
+   * @par    prefix   = the prefix to match
+   * @return the nDPI protocol ID
+   *
+   */
   u_int16_t ndpi_network_prefix_match(struct ndpi_detection_module_struct *ndpi_str,
 				      ndpi_prefix_t *prefix);
 
@@ -252,6 +276,15 @@ extern "C" {
   u_int16_t ndpi_network_port_ptree_match(struct ndpi_detection_module_struct *ndpi_struct,
 					  struct in_addr *pin /* network byte order */,
 					  u_int16_t port /* network byte order */);
+  /**
+   * Same as ndpi_network_port_ptree_match() but for IPv6 addresses
+   *
+   * @par    ndpi_struct = the struct created for the protocol detection
+   * @par    pin         = IPv6 host address (MUST BE in network byte order)
+   * @par    port        = The port (MUST BE in network byte order) or 0 if ignored
+   * @return the nDPI protocol ID
+   *
+   */
   u_int16_t ndpi_network_port_ptree6_match(struct ndpi_detection_module_struct *ndpi_struct,
 					   struct in6_addr *pin,
 					   u_int16_t port /* network byte order */);
@@ -985,8 +1018,30 @@ extern "C" {
    *          -1 else
    */
   int load_tcp_fingerprint_file_fd(struct ndpi_detection_module_struct *ndpi_str, FILE *fd);
+  /**
+   * Same as load_tcp_fingerprint_file_fd() but reading the file at the given path
+   *
+   * @par     ndpi_str = the detection module
+   * @par     path     = the path of the file
+   * @return  0 if the file is loaded correctly;
+   *          -1 else
+   */
   int ndpi_load_tcp_fingerprint_file(struct ndpi_detection_module_struct *ndpi_str, const char *path);
+
+  /**
+   * Read the default TCP fingerprints and load them into the detection module
+   *
+   * @par     ndpi_str = the detection module
+   */
   void ndpi_load_tcp_fingerprints(struct ndpi_detection_module_struct *ndpi_str);
+
+  /**
+   * Return the OS matching the given TCP fingerprint
+   *
+   * @par     ndpi_str        = the detection module
+   * @par     tcp_fingerprint = the TCP fingerprint to match
+   * @return  the matching OS or ndpi_os_unknown if no match was found
+   */
   ndpi_os ndpi_get_os_from_tcp_fingerprint(struct ndpi_detection_module_struct *ndpi_str,
 					   char *tcp_fingerprint);
 
@@ -1039,6 +1094,13 @@ extern "C" {
    *
    */
   void* ndpi_init_automa(void);
+  /**
+   * Init an Aho-Corasick automata for domain matching
+   * (it is used to match host names/SNI in flows)
+   *
+   * @return  The requested automata, or NULL if an error occurred
+   *
+   */
   void *ndpi_init_automa_domain(void);
 
   /**
@@ -1110,65 +1172,263 @@ extern "C" {
    */
   int ndpi_match_string(void *_automa, char *string_to_match);
 
+  /**
+   * Load a custom category for an IP address or network
+   * (e.g. "192.168.0.0/24" or "10.0.0.1/32")
+   *
+   * @par    ndpi_struct = the detection module
+   * @par    ip_address_and_mask = the IP address or network in string format
+   * @par    category    = the protocol category to associate with it
+   * @par    user_data   = generic pointer that can be retrieved with
+   *                       ndpi_find_{ipv4|ipv6}_category_userdata()
+   * @return  0 in case of success, -1 otherwise
+   */
   int ndpi_load_ip_category(struct ndpi_detection_module_struct *ndpi_struct,
 			    const char *ip_address_and_mask, ndpi_protocol_category_t category,
 			    void *user_data);
+  /**
+   * Load a custom category for a hostname
+   *
+   * @par    ndpi_struct = the detection module
+   * @par    name_to_add = the hostname to associate with the category
+   * @par    category    = the protocol category to associate with it
+   * @par    breed       = the protocol breed of the hostname
+   * @return  0 in case of success, -1 otherwise
+   */
   int ndpi_load_hostname_category(struct ndpi_detection_module_struct *ndpi_struct,
 				  const char *name_to_add, ndpi_protocol_category_t category,
 				  ndpi_protocol_breed_t breed);
+  /**
+   * Load a custom category for either an IP address/network or a hostname
+   * (it tries the IP first, then falls back to the hostname)
+   *
+   * @par    ndpi_struct = the detection module
+   * @par    ip_or_name  = the IP address/network or the hostname
+   * @par    category    = the protocol category to associate with it
+   * @par    breed       = the protocol breed (used for hostnames)
+   * @par    user_data   = generic pointer that can be retrieved with
+   *                       ndpi_find_{ipv4|ipv6}_category_userdata()
+   * @return  0 in case of success, -1 otherwise
+   */
   int ndpi_load_category(struct ndpi_detection_module_struct *ndpi_struct,
 			 const char *ip_or_name, ndpi_protocol_category_t category,
 			 ndpi_protocol_breed_t breed,
 			 void *user_data);
+  /**
+   * Build the custom category datastructures from the categories loaded
+   * with ndpi_load_{ip|hostname}_category(); it is called automatically
+   * at initialization time or on the first custom category match
+   *
+   * @par    ndpi_struct = the detection module
+   * @return  0 in case of success, -1 otherwise
+   */
   int ndpi_enable_loaded_categories(struct ndpi_detection_module_struct *ndpi_struct);
+
+  /**
+   * Return the user data associated with an IPv4 address
+   * with a custom category loaded with ndpi_load_{ip}_category()
+   *
+   * @par    ndpi_str = the detection module
+   * @par    saddr    = the IPv4 source address (network byte order)
+   * @return  the user data pointer, or NULL if not found
+   */
   void* ndpi_find_ipv4_category_userdata(struct ndpi_detection_module_struct *ndpi_str,
 					 u_int32_t saddr);
+
+  /**
+   * Same as ndpi_find_ipv4_category_userdata() but for IPv6 addresses
+   *
+   * @par    ndpi_str = the detection module
+   * @par    saddr    = the IPv6 source address (network byte order)
+   * @return  the user data pointer, or NULL if not found
+   */
   void* ndpi_find_ipv6_category_userdata(struct ndpi_detection_module_struct *ndpi_str,
 					 struct in6_addr *saddr);
+
+  /**
+   * Fill the passed ndpi_protocol instance with the category matching
+   * the client/server IPv4 addresses (custom categories take precedence)
+   *
+   * @par    ndpi_struct = the detection module
+   * @par    flow        = the flow to analyze
+   * @par    saddr       = the IPv4 client address (network byte order)
+   * @par    daddr       = the IPv4 server address (network byte order)
+   * @par    ret         = the protocol instance to fill [out]
+   * @return  1 if the category was filled, 0 otherwise
+   */
   int ndpi_fill_ip_protocol_category(struct ndpi_detection_module_struct *ndpi_struct,
 				     struct ndpi_flow_struct *flow,
 				     u_int32_t saddr,
 				     u_int32_t daddr,
 				     ndpi_protocol *ret);
+  /**
+   * Same as ndpi_fill_ip_protocol_category() but for IPv6 addresses
+   *
+   * @par    ndpi_str = the detection module
+   * @par    flow     = the flow to analyze
+   * @par    saddr    = the IPv6 client address (network byte order)
+   * @par    daddr    = the IPv6 server address (network byte order)
+   * @par    ret      = the protocol instance to fill [out]
+   * @return  1 if the category was filled, 0 otherwise
+   */
   int ndpi_fill_ipv6_protocol_category(struct ndpi_detection_module_struct *ndpi_str,
 				       struct ndpi_flow_struct *flow,
 				       struct in6_addr *saddr, struct in6_addr *daddr,
 				      ndpi_protocol *ret);
+  /**
+   * Match a hostname against the custom categories loaded with
+   * ndpi_load_hostname_category()
+   *
+   * @par    ndpi_struct = the detection module
+   * @par    name        = the hostname to match
+   * @par    name_len    = the length of the hostname
+   * @par    id          = the matched category [out]
+   * @par    breed       = the matched breed [out]
+   * @return  0 if a match was found, -1 otherwise
+   */
   int ndpi_match_custom_category(struct ndpi_detection_module_struct *ndpi_struct,
 				 char *name, u_int name_len, ndpi_protocol_category_t *id,
 				 ndpi_protocol_breed_t *breed);
+  /**
+   * Match a hostname or an IP address (optionally with netmask) against
+   * the custom categories loaded with ndpi_load_category()
+   *
+   * @par    ndpi_struct = the detection module
+   * @par    name_or_ip  = the hostname or the IP address/network to match
+   * @par    name_len    = the length of name_or_ip
+   * @par    category    = the matched category [out]
+   * @par    breed       = the matched breed [out]
+   * @return  0 if a match was found, -1 otherwise
+   */
   int ndpi_get_custom_category_match(struct ndpi_detection_module_struct *ndpi_struct,
 				     char *name_or_ip, u_int name_len,
 				     ndpi_protocol_category_t *category,
 				     ndpi_protocol_breed_t *breed);
 
+  /**
+   * Map a custom protocol id (registered with
+   * ndpi_set_proto_defaults etc.) to its nDPI protocol id
+   *
+   * @par    ndpi_str        = the detection module
+   * @par    user_proto_id   = the custom protocol id
+   * @return the corresponding nDPI protocol id, or 0 if not found
+   */
   u_int16_t ndpi_map_user_proto_id_to_ndpi_id(struct ndpi_detection_module_struct *ndpi_str,
 					      u_int16_t user_proto_id);
+  /**
+   * Map an nDPI protocol id to the corresponding custom protocol id
+   *
+   * @par    ndpi_str      = the detection module
+   * @par    ndpi_proto_id = the nDPI protocol id
+   * @return the corresponding custom protocol id, or 0 if not found
+   */
   u_int16_t ndpi_map_ndpi_id_to_user_proto_id(struct ndpi_detection_module_struct *ndpi_str,
 					      u_int16_t ndpi_proto_id);
   
+  /**
+   * Check whether the classification of a protocol can be changed
+   * when partial classification is enabled
+   *
+   * @par    ndpi_struct   = the detection module
+   * @par    ndpi_proto_id = the protocol to check
+   * @return true if the protocol classification can change, false otherwise
+   */
   bool ndpi_can_partial_proto_classification_change(struct ndpi_detection_module_struct *ndpi_struct,
 						    u_int16_t ndpi_proto_id);
 
   /* Tells to called on what l4 protocol given application protocol can be found */
   ndpi_l4_proto_info ndpi_get_l4_proto_info(struct ndpi_detection_module_struct *ndpi_struct,
 					    u_int16_t ndpi_proto_id);
+  /**
+   * Return the string representation of an l4 protocol
+   * (e.g. "TCP", "UDP", "TCP/UDP")
+   *
+   * @par    proto = the l4 protocol info
+   * @return the string representation of the protocol
+   */
   const char* ndpi_get_l4_proto_name(ndpi_l4_proto_info proto);
 
+  /**
+   * Return the lowest layer protocol of a ndpi_master_app_protocol
+   * (i.e. the master protocol if any, else the app protocol)
+   */
   u_int16_t ndpi_get_lower_proto(ndpi_master_app_protocol proto);
+
+  /**
+   * Return the highest layer protocol of a ndpi_master_app_protocol
+   * (i.e. the app protocol if any, else the master protocol)
+   */
   u_int16_t ndpi_get_upper_proto(ndpi_master_app_protocol proto);
+
+  /**
+   * Check whether the specified protocol id matches either the master
+   * or the app protocol of a ndpi_master_app_protocol
+   */
   bool ndpi_is_proto(ndpi_master_app_protocol proto, u_int16_t p);
+
+  /**
+   * Check whether both the master and the app protocol are unknown
+   */
   bool ndpi_is_proto_unknown(ndpi_master_app_protocol proto);
+
+  /**
+   * Check whether two ndpi_master_app_protocol match
+   *
+   * @par    exact_match_only = if true both master and app protocols
+   *                           must match, else any of the two is enough
+   */
   bool ndpi_is_proto_equals(ndpi_master_app_protocol to_check, ndpi_master_app_protocol to_match, bool exact_match_only);
+
+  /**
+   * Return the lowest layer protocol of a protocol stack
+   * (NDPI_PROTOCOL_UNKNOWN if the stack is empty)
+   */
   u_int16_t ndpi_stack_get_lower_proto(struct ndpi_proto_stack *s);
+
+  /**
+   * Return the highest layer protocol of a protocol stack
+   * (NDPI_PROTOCOL_UNKNOWN if the stack is empty)
+   */
   u_int16_t ndpi_stack_get_upper_proto(struct ndpi_proto_stack *s);
+
+  /**
+   * Check whether a protocol stack contains the specified protocol
+   */
   bool ndpi_stack_contains(struct ndpi_proto_stack *s, u_int16_t proto_id);
+
+  /**
+   * Check whether a protocol stack is TLS-like (TLS or QUIC)
+   */
   bool ndpi_stack_is_tls_like(struct ndpi_proto_stack *s);
+
+  /**
+   * Check whether a protocol stack is HTTP-like
+   */
   bool ndpi_stack_is_http_like(struct ndpi_proto_stack *s);
 
+  /**
+   * Convert a protocol stack to its string representation
+   *
+   * @par    ndpi_str = the detection module
+   * @par    stack    = the protocol stack to convert
+   * @par    buf      = the destination buffer
+   * @par    buf_len  = the destination buffer length
+   * @return buf or NULL on error
+   */
   char *ndpi_stack2str(struct ndpi_detection_module_struct *ndpi_str,
                        struct ndpi_proto_stack *stack, char *buf, u_int buf_len);
+  /**
+   * Encode a TLS block type and its handshake type into a
+   * ndpi_tls_block_type value
+   */
   ndpi_tls_block_type ndpi_encode_tls_block_type(u_int8_t block_type, u_int8_t handshake_type);
+
+  /**
+   * Return the string representation of an encoded TLS block type
+   *
+   * @par    numeric_mode = if true the numeric value is returned instead
+   * @return the string representation of the block type
+   */
   const char* ndpi_print_encoded_tls_block_type(ndpi_tls_block_type block_type, bool numeric_mode);
 
   /* NOTE: caller MUST free the returned pointer */
@@ -1180,11 +1440,36 @@ extern "C" {
    */
   struct ndpi_tls_block* ndpi_decode_tls_blocks(const u_char *encoded_blocks, u_int encoded_blocks_len,
 						u_int8_t *num_tls_blocks);
+  /**
+   * Compare the TLS blocks of a flow with the TLS blocks stored in a list
+   * of additional data (used for TLS-block based protocol detection) and
+   * return the protocol id of the best match, if any
+   *
+   * @par    ndpi_str    = the detection module
+   * @par    flow        = the flow to analyze
+   * @par    extra_data  = the list of TLS block candidates to compare with
+   * @par    proto_id    = the protocol id to return if no candidate matches
+   * @return the protocol id of the best matching candidate
+   */
   u_int64_t ndpi_compare_flow_tls_blocks(struct ndpi_detection_module_struct *ndpi_str,
 					 struct ndpi_flow_struct *flow,
 					 ndpi_list *extra_data, u_int64_t proto_id);
 
+  /**
+   * Return the table holding the defaults of all the protocol definitions
+   * (its size is ndpi_get_num_protocols())
+   *
+   * @par    ndpi_mod = the detection module
+   * @return the proto defaults table or NULL if ndpi_mod is NULL
+   */
   ndpi_proto_defaults_t* ndpi_get_proto_defaults(struct ndpi_detection_module_struct *ndpi_mod);
+
+  /**
+   * Return the size of the internal detection module struct
+   * (useful to allocate it on the stack or to check sizeof() compatibility)
+   *
+   * @return the size of struct ndpi_detection_module_struct in bytes
+   */
   u_int ndpi_get_ndpi_detection_module_size(void);
 
   /* Simple helper to get current time, in sec */
@@ -1192,12 +1477,48 @@ extern "C" {
 
   /* LRU cache */
   struct ndpi_lru_cache* ndpi_lru_cache_init(u_int32_t num_entries, u_int32_t ttl, int shared);
+  /**
+   * Free an LRU cache previously created with ndpi_lru_cache_init()
+   */
   void ndpi_lru_free_cache(struct ndpi_lru_cache *c);
+
+  /**
+   * Look for a key in an LRU cache
+   *
+   * @par    c                    = the LRU cache
+   * @par    key                  = the key to look for
+   * @par    value                = the associated value [out]
+   * @par    clean_key_when_found = if true the entry is removed when found
+   * @par    now_sec              = the current time in seconds
+   * @return 1 if the key was found, 0 otherwise
+   */
   u_int8_t ndpi_lru_find_cache(struct ndpi_lru_cache *c, u_int64_t key,
 			       u_int16_t *value, u_int8_t clean_key_when_found, u_int32_t now_sec);
+
+  /**
+   * Add or update an entry of an LRU cache
+   *
+   * @par    c         = the LRU cache
+   * @par    key       = the key to add/update
+   * @par    value     = the value to associate with the key
+   * @par    now_sec   = the current time in seconds
+   */
   void ndpi_lru_add_to_cache(struct ndpi_lru_cache *c, u_int64_t key, u_int16_t value, u_int32_t now_sec);
+
+  /**
+   * Copy the statistics of an LRU cache into the passed struct
+   */
   void ndpi_lru_get_stats(struct ndpi_lru_cache *c, struct ndpi_lru_cache_stats *stats);
 
+  /**
+   * Copy the statistics of one of the global LRU caches
+   *
+   * @par    g_ctx      = the global context
+   * @par    ndpi_struct = the detection module
+   * @par    cache_type = the kind of LRU cache
+   * @par    stats      = buffer where to save the stats [out]
+   * @return 0 in case of success, -1 otherwise
+   */
   int ndpi_get_lru_cache_stats(struct ndpi_global_context *g_ctx,
 			       struct ndpi_detection_module_struct *ndpi_struct,
 			       lru_cache_type cache_type,
@@ -1269,7 +1590,19 @@ extern "C" {
    */
   void set_ndpi_debug_function(struct ndpi_detection_module_struct *ndpi_str,
 			       ndpi_debug_function_ptr ndpi_debug_printf);
+  /**
+   * Return the version of the nDPI API
+   * (it can be used to checkABI/API compatibility at runtime)
+   *
+   * @return the API version (NDPI_API_VERSION)
+   */
   u_int16_t ndpi_get_api_version(void);
+
+  /**
+   * Return the version of the libgcrypt library nDPI was built with
+   *
+   * @return the libgcrypt version string
+   */
   const char *ndpi_get_gcrypt_version(void);
 
   /**
@@ -1312,51 +1645,232 @@ extern "C" {
   int ndpi_flowv6_flow_hash(u_int8_t l4_proto, const struct ndpi_in6_addr *src_ip, const struct ndpi_in6_addr *dst_ip,
 			    u_int16_t src_port, u_int16_t dst_port, u_int8_t icmp_type, u_int8_t icmp_code,
 			    u_char *hash_buf, u_int8_t hash_buf_len);
+  /**
+   * Return the safety level of an SSL/TLS cipher suite
+   *
+   * @param cipher The cipher suite id
+   * @return NDPI_CIPHER_SAFE (0), NDPI_CIPHER_WEAK (1) or NDPI_CIPHER_INSECURE (2)
+   */
   u_int8_t ndpi_is_safe_ssl_cipher(u_int32_t cipher);
+
+  /* The functions below convert the TLS enums to their string
+     representation: when the value is unknown, its hex representation
+     (e.g. "0X0A0A") is written to the passed buffer (which is then
+     returned) */
+
+  /**
+   * Return the string representation of an SSL/TLS cipher suite
+   */
   const char* ndpi_cipher2str(u_int32_t cipher, char unknown_cipher[8]);
+
+  /**
+   * Return the string representation of a TLS extension id
+   */
   const char* ndpi_tls_extension2str(u_int16_t extension_id, char unknown_extn[8]);
+
+  /**
+   * Return the string representation of an elliptic curve id
+   */
   const char* ndpi_tls_elliptic_curve2str(u_int16_t curve_id, char unknown_curve[8]);
+
+  /**
+   * Return the string representation of a signature algorithm id
+   */
   const char* ndpi_tls_signature_algo2str(u_int16_t algo_id, char unknown_algo[8]);
+
+  /**
+   * Return the string representation of a supported group id
+   */
   const char* ndpi_tls_supported_groups2str(u_int16_t group_id, char unknown_group[8]);
+
+  /**
+   * Return the string representation of an elliptic curve point format id
+   */
   const char* ndpi_tls_elliptic_curve_point_format2str(u_int16_t format_id, char unknown_group[8]);
+
+  /**
+   * Return the string representation of a key share group id
+   */
   const char* ndpi_tls_key_share_group2str(u_int16_t group_id, char unknown_group[8]);
+
+  /**
+   * Return the key exchange level (minimum required) of a TLS group
+   *
+   * @param group_id The TLS group id
+   * @return the key exchange level of the group
+   */
   ndpi_kex_level ndpi_tls_group_kex_level(u_int16_t group_id);
+
+  /**
+   * Return the string representation of a key exchange level
+   */
   const char* ndpi_kex_level2str(ndpi_kex_level level);
+
+  /**
+   * Return the string representation of a supported TLS version
+   */
   const char* ndpi_tls_supported_version2str(u_int16_t version_id, char unknown_version[8]);
 
+  /**
+   * Check whether a value is a GREASE value (RFC 8701)
+   *
+   * @param value The value to check (e.g. a TLS extension, group or cipher id)
+   * @return true if the value is a GREASE value, false otherwise
+   */
   bool ndpi_is_grease_value(u_int16_t value);
 
+  /**
+   * Return the string representation of a packet tunnel type
+   * (e.g. GTP, GRE, L2TP, PPP...)
+   */
   const char* ndpi_tunnel2str(ndpi_packet_tunnel tt);
+
+  /**
+   * Guess the protocol of a host (server or client) based on its
+   * IP address and port (using the internal port based protocol trees)
+   *
+   * @par    ndpi_struct = the detection module
+   * @par    flow        = the flow to analyze
+   * @return the guessed protocol id or NDPI_PROTOCOL_UNKNOWN if no guess was possible
+   */
   u_int16_t ndpi_guess_host_protocol_id(struct ndpi_detection_module_struct *ndpi_struct,
 					struct ndpi_flow_struct *flow);
+
+  /**
+   * Scan a buffer looking for human readable strings and copy them
+   * into outbuf. It only works with ASCII/Latin strings
+   *
+   * @par    buffer              = the buffer to scan
+   * @par    buffer_size         = the size of the buffer
+   * @par    min_string_match_len = the minimum length a string must have
+   *                                to be considered readable
+   * @par    outbuf              = the buffer where to copy the readable strings
+   * @par    outbuf_len          = the size of outbuf
+   * @return 1 if a string longer than min_string_match_len was found, 0 otherwise
+   */
   int ndpi_has_human_readable_string(char *buffer, u_int buffer_size,
 				      u_int8_t min_string_match_len, /* Will return 0 if no string > min_string_match_len have been found */
 				      char *outbuf, u_int outbuf_len);
   /* Return a flow info string (summarized). Does only work for DNS/HTTP/TLS/QUIC. */
   const char* ndpi_get_flow_info(struct ndpi_flow_struct const * const flow,
                                  ndpi_protocol const * const l7_protocol);
+  /**
+   * Write the string representation of an SSL/TLS version into buf
+   *
+   * @par    buf                = the destination buffer
+   * @par    buf_len            = the size of buf
+   * @par    version            = the TLS version to convert
+   * @par    unknown_tls_version = set to 1 if the version is unknown [out]
+   * @return buf or NULL if buf/buf_len are not valid
+   */
   char* ndpi_ssl_version2str(char *buf, int buf_len,
                              u_int16_t version, u_int8_t *unknown_tls_version);
+
+  /**
+   * Write the string representation of a multimedia flow type
+   * (audio/video/conference...) into buf
+   *
+   * @par    buf     = the destination buffer
+   * @par    buf_len = the size of buf
+   * @par    m_types = the multimedia flow type bitmask
+   * @return buf or NULL if buf/buf_len are not valid
+   */
   char *ndpi_multimedia_flowtype2str(char *buf, int buf_len, u_int8_t m_types);
 
   /* Kerberos */
   const char *ndpi_kerberos_msg_type2str(u_int8_t msg_type);
+  /**
+   * Return the string representation of a Kerberos name type
+   */
   const char *ndpi_kerberos_name_type2str(int32_t name_type);
+
+  /**
+   * Return the string representation of a Kerberos error code
+   */
   const char *ndpi_kerberos_error2str(int32_t error_code);
+
+  /**
+   * Return the string representation of a Kerberos user-to-user (S4U) flag
+   */
   const char *ndpi_kerberos_s4u2str(u_int8_t s4u);
+
+  /**
+   * Check whether a Kerberos reply is successful (no error)
+   *
+   * @return 1 if the reply is ok, 0 otherwise
+   */
   int ndpi_kerberos_reply_ok(const struct ndpi_kerberos_metadata *krb);
+
+  /**
+   * Return the string representation of the error contained in a
+   * Kerberos reply, or NULL if the reply is successful
+   */
   const char *ndpi_kerberos_reply_error(const struct ndpi_kerberos_metadata *krb);
+
+  /**
+   * Copy the client name of a Kerberos request into buf
+   *
+   * @par    krb     = the Kerberos metadata
+   * @par    buf     = the destination buffer
+   * @par    buf_len = the size of buf
+   * @return the length of the copied client name, or 0 if not available
+   */
   int ndpi_kerberos_client_name(const struct ndpi_kerberos_metadata *krb,
                                 char *buf, u_int buf_len);
   /* Serialize the metadata (without opening/closing a block) */
   int ndpi_kerberos2json(ndpi_serializer *serializer,
                          const struct ndpi_kerberos_metadata *krb);
+  /**
+   * Write the string representation of a QUIC version into buf
+   *
+   * @par    buf     = the destination buffer
+   * @par    buf_len = the size of buf
+   * @par    version = the QUIC version to convert
+   * @return buf or NULL if buf/buf_len are not valid
+   */
   char *ndpi_quic_version2str(char *buf, int buf_len, u_int32_t version);
+
+  /**
+   * Interpret a NetBIOS encoded name and convert it into a plain
+   * NULL terminated string (inherited from tcpdump)
+   *
+   * @par    in      = the NetBIOS encoded name
+   * @par    in_len  = the length of the encoded name
+   * @par    out     = the destination buffer for the plain name
+   * @par    out_len = the size of out
+   * @return the length of the decoded name or -1 on error
+   */
   int ndpi_netbios_name_interpret(u_char *in, u_int in_len, u_char *out, u_int out_len);
+
+  /**
+   * Patch the ":0:" occurrences of an IPv6 address string into "::"
+   * (in place); addresses that already contain "::" are left untouched
+   *
+   * @par    str = the IPv6 address string to patch
+   */
   void ndpi_patchIPv6Address(char *str);
+
+  /**
+   * Copy a user/password payload from src into dest starting at offset,
+   * filtering out non printable characters; dest is NULL terminated
+   *
+   * @par    dest     = the destination buffer
+   * @par    dest_len = the size of dest
+   * @par    offset   = the offset at which to start copying from src
+   * @par    src      = the source payload
+   * @par    src_len  = the length of src
+   */
   void ndpi_user_pwd_payload_copy(u_int8_t *dest, u_int dest_len, u_int offset,
 				  const u_int8_t *src, u_int src_len);
 
+  /**
+   * Decode a base64 encoded string
+   *
+   * @par    src     = the base64 encoded data
+   * @par    len     = the length of src
+   * @par    out_len = the length of the decoded data [out]
+   * @return the decoded data (the caller MUST free it) or NULL on error
+   */
   u_char* ndpi_base64_decode(const u_char *src, size_t len, size_t *out_len);
   char* ndpi_base64_encode(unsigned char const* bytes_to_encode, size_t in_len); /* NOTE: caller MUST free the returned pointer */
 
@@ -1370,12 +1884,39 @@ extern "C" {
 
   void ndpi_string_sha1_hash(const u_int8_t *message, size_t len, u_char *hash /* 20-bytes */);
 
+  /**
+   * Load an IPv4 prefix tree (ptree) file and associate the entries
+   * with the specified protocol id
+   *
+   * @par    ndpi_str      = the detection module
+   * @par    path          = the path of the file to load
+   * @par    protocol_id   = the protocol id to associate with the entries
+   * @return the number of loaded entries or -1 on error
+   */
   int ndpi_load_ipv4_ptree(struct ndpi_detection_module_struct *ndpi_str,
 			   const char *path, u_int16_t protocol_id);
+
+  /**
+   * Serialize the detected protocol and the flow metadata (host name,
+   * flow info, QUIC version, risks, ...) into a JSON/CSV document
+   *
+   * @par    ndpi_struct = the detection module
+   * @par    flow        = the flow to serialize
+   * @par    l7_protocol = the L7 protocol of the flow
+   * @par    serializer  = the serializer to use
+   * @return  0 in case of success, -1 otherwise
+   */
   int ndpi_dpi2json(struct ndpi_detection_module_struct *ndpi_struct,
 		    struct ndpi_flow_struct *flow,
 		    ndpi_protocol l7_protocol,
 		    ndpi_serializer *serializer);
+  /**
+   * Serialize the flow metadata (addresses, ports, VLAN, fingerprints,
+   * tlsf, ...) and the detected protocol into a JSON/CSV document
+   * (it calls ndpi_dpi2json() at the end)
+   *
+   * @return  0 in case of success, -1 otherwise
+   */
   int ndpi_flow2json(struct ndpi_detection_module_struct *ndpi_struct,
 		     struct ndpi_flow_struct *flow,
 		     u_int8_t ip_version,
@@ -1387,54 +1928,207 @@ extern "C" {
 		     ndpi_protocol l7_protocol,
 		     ndpi_serializer *serializer);
 
+  /**
+   * Write the string representation of an IP protocol number
+   * (e.g. "TCP", "UDP", "ICMP") into name
+   *
+   * @par    ip_proto = the IP protocol number
+   * @par    name     = the destination buffer
+   * @par    name_len = the size of name
+   * @return name (or NULL if name/name_len are not valid)
+   */
   char *ndpi_get_ip_proto_name(u_int16_t ip_proto, char *name, unsigned int name_len);
 
+  /**
+   * Return the string representation of an HTTP method
+   */
   const char* ndpi_http_method2str(ndpi_http_method m);
+
+  /**
+   * Return the HTTP method matching the given string,
+   * or NDPI_HTTP_METHOD_UNKNOWN if no match was found
+   */
   ndpi_http_method ndpi_http_str2method(const char* method, u_int16_t method_len);
 
   /* Utility functions to fill prefix (used by the patricia tree) */
   int ndpi_fill_prefix_v4(ndpi_prefix_t *p, const struct in_addr *a, int b, int mb);
+  /**
+   * Same as ndpi_fill_prefix_v4() but for IPv6 addresses
+   */
   int ndpi_fill_prefix_v6(ndpi_prefix_t *prefix, const struct in6_addr *addr, int bits, int maxbits);
+
+  /**
+   * Fill a prefix with a MAC address (used by the patricia tree)
+   */
   int ndpi_fill_prefix_mac(ndpi_prefix_t *prefix, u_int8_t *mac, int bits, int maxbits);
 
   /* Patricia tree API (radix tree supporting IPv4/IPv6/MAC) */
   ndpi_patricia_tree_t *ndpi_patricia_new(u_int16_t maxbits);
+  /**
+   * Clone a patricia tree; every node is duplicated but the node
+   * data is not (use ndpi_patricia_destroy() with a cleanup function if needed)
+   */
   ndpi_patricia_tree_t *ndpi_patricia_clone (const ndpi_patricia_tree_t * const from);
+
+  /**
+   * Destroy a patricia tree
+   *
+   * @par    patricia = the tree to destroy
+   * @par    func     = optional function called on each node data before freeing
+   */
   void ndpi_patricia_destroy(ndpi_patricia_tree_t *patricia, ndpi_void_fn_t func);
 
+  /**
+   * Search for a node in the tree whose prefix exactly matches the given one
+   *
+   * @return the matching node or NULL if not found
+   */
   ndpi_patricia_node_t *ndpi_patricia_search_exact(ndpi_patricia_tree_t *patricia, ndpi_prefix_t *prefix);
+
+  /**
+   * Search for the node in the tree whose prefix is the best match
+   * (the longest one including) for the given prefix
+   *
+   * @return the matching node or NULL if not found
+   */
   ndpi_patricia_node_t *ndpi_patricia_search_best(ndpi_patricia_tree_t *patricia, ndpi_prefix_t *prefix);
+
+  /**
+   * Look for a node in the tree; if the node does not exist it is created
+   *
+   * @return the existing or newly created node
+   */
   ndpi_patricia_node_t *ndpi_patricia_lookup(ndpi_patricia_tree_t *patricia, ndpi_prefix_t *prefix);
+
+  /**
+   * Walk the whole tree in ascending order calling func on each node
+   *
+   * @return the number of visited nodes
+   */
   size_t ndpi_patricia_walk_tree_inorder(ndpi_patricia_tree_t *patricia, ndpi_void_fn3_t func, void *data);
+
+  /**
+   * Walk the subtree rooted at node in ascending order calling func on each node
+   *
+   * @return the number of visited nodes
+   */
   size_t ndpi_patricia_walk_inorder(ndpi_patricia_node_t *node, ndpi_void_fn3_t func, void *data);
+
+  /**
+   * Remove a node from the tree
+   */
   void ndpi_patricia_remove(ndpi_patricia_tree_t *patricia, ndpi_patricia_node_t *node);
+
+  /**
+   * Call func on each node of the tree
+   */
   void ndpi_patricia_process (ndpi_patricia_tree_t *patricia, ndpi_void_fn2_t func);
 
+  /* Set the 64 bit value associated with a node */
   void ndpi_patricia_set_node_u64(ndpi_patricia_node_t *node, u_int64_t value);
+  /* Get the 64 bit value associated with a node */
   u_int64_t ndpi_patricia_get_node_u64(ndpi_patricia_node_t *node);
+  /* Set the generic data associated with a node */
   void ndpi_patricia_set_node_data(ndpi_patricia_node_t *node, void *data);
+  /* Get the generic data associated with a node */
   void *ndpi_patricia_get_node_data(ndpi_patricia_node_t *node);
+  /* Get the prefix (address) of a node */
   ndpi_prefix_t *ndpi_patricia_get_node_prefix(ndpi_patricia_node_t *node);
+  /* Get the prefix length (bits) of a node */
   u_int16_t ndpi_patricia_get_node_bits(ndpi_patricia_node_t *node);
+
+  /**
+   * Return the maximum prefix length supported by the tree
+   * (it is the value passed to ndpi_patricia_new() at tree creation)
+   */
   u_int16_t ndpi_patricia_get_maxbits(ndpi_patricia_tree_t *tree);
+
+  /**
+   * Copy the statistics of a patricia tree into the passed struct
+   */
   void ndpi_patricia_get_stats(ndpi_patricia_tree_t *tree, struct ndpi_patricia_tree_stats *stats);
+
+  /**
+   * Add an address with the given prefix length (bits) to the tree
+   *
+   * @par    tree   = the patricia tree
+   * @par    family = AF_INET, AF_INET6 or AF_LINK
+   * @par    addr   = the address (network byte order)
+   * @par    bits   = the prefix length
+   * @return the node or NULL on error
+   */
   ndpi_patricia_node_t* ndpi_add_to_ptree(ndpi_patricia_tree_t *tree, int family, void *addr, int bits);
   
+  /**
+   * Copy the statistics of one of the patricia trees of the detection module
+   *
+   * @par    ndpi_struct = the detection module
+   * @par    ptree_type  = which patricia tree
+   * @par    stats       = buffer where to save the stats [out]
+   * @return  0 in case of success, -1 otherwise
+   */
   int ndpi_get_patricia_stats(struct ndpi_detection_module_struct *ndpi_struct,
                               ptree_type ptree_type,
                               struct ndpi_patricia_tree_stats *stats);
 
   /* ptree (trie) API - a wrapper on top of Patricia that seamlessly handle IPv4 and IPv6 */
   ndpi_ptree_t* ndpi_ptree_create(void);
+  /**
+   * Insert an address into a ptree
+   *
+   * @par    tree      = the ptree
+   * @par    addr      = the IP address [in]
+   * @par    bits      = the prefix length
+   * @par    user_data = the user data to associate with the address
+   * @return  0 in case of success,
+   *          -1 if bits > maxbits, -2 if the prefix already exists,
+   *          -3 on node lookup failure, -4 if tree is NULL
+   */
   int ndpi_ptree_insert(ndpi_ptree_t *tree, const ndpi_ip_addr_t *addr, u_int8_t bits, u_int64_t user_data);
+
+  /**
+   * Search for the best matching prefix of an address in a ptree
+   *
+   * @par    tree      = the ptree
+   * @par    addr      = the IP address to match [in]
+   * @par    user_data = the user data associated with the matching prefix [out]
+   * @return  0 if a match was found, -1 if no match was found, -2 if tree is NULL
+   */
   int ndpi_ptree_match_addr(ndpi_ptree_t *tree, const ndpi_ip_addr_t *addr, u_int64_t *user_data);
+
+  /**
+   * Load a ptree file (see ndpi_load_ipv4_ptree) and associate the
+   * entries with the specified protocol id
+   *
+   * @return the number of loaded entries or -1 on error
+   */
   int ndpi_load_ptree_file(ndpi_ptree_t *tree, const char *path, u_int16_t protocol_id);
+
+  /**
+   * Destroy a ptree previously created with ndpi_ptree_create()
+   */
   void ndpi_ptree_destroy(ndpi_ptree_t *tree);
 
   /* General purpose utilities */
   u_int8_t ndpi_is_public_ipv4(u_int32_t a /* host byte order */);
+  /**
+   * Convert a 64 bit value from host to network byte order
+   */
   u_int64_t ndpi_htonll(u_int64_t v);
+
+  /**
+   * Convert a 64 bit value from network to host byte order
+   */
   u_int64_t ndpi_ntohll(u_int64_t v);
+
+  /**
+   * Check whether a protocol (master and/or app) is encrypted
+   * (i.e. it is not a clear text protocol)
+   *
+   * @par    ndpi_str = the detection module
+   * @par    proto    = the protocol to check
+   * @return  1 if the protocol is encrypted, 0 otherwise
+   */
   u_int8_t ndpi_is_encrypted_proto(struct ndpi_detection_module_struct *ndpi_str, ndpi_master_app_protocol proto);
 
   /* DGA */
@@ -1915,17 +2609,50 @@ extern "C" {
 
   int ndpi_init_deserializer(ndpi_deserializer *deserializer,
 			     ndpi_serializer *serializer);
+  /**
+   * Same as ndpi_init_deserializer() but deserializing from a buffer
+   * that was previously serialized by ndpi_serializer
+   *
+   * @param deserializer         The deserializer handle
+   * @param serialized_buffer    The buffer holding the serialized data
+   * @param serialized_buffer_len The length of the serialized buffer
+   * @return 0 in case of success, a negative error code otherwise
+   */
   int ndpi_init_deserializer_buf(ndpi_deserializer *deserializer,
 				 u_int8_t *serialized_buffer,
 				 u_int32_t serialized_buffer_len);
 
+  /**
+   * Return the serialization format (TLV) of the deserialized data
+   */
   ndpi_serialization_format ndpi_deserialize_get_format(ndpi_deserializer *_deserializer);
+
+  /**
+   * Return the type of the current item (after ndpi_deserialize_next())
+   * and, optionally, the type of its key
+   *
+   * @param key_type The key type [out] (optional)
+   */
   ndpi_serialization_type ndpi_deserialize_get_item_type(ndpi_deserializer *deserializer, ndpi_serialization_type *key_type);
+
+  /**
+   * Move to the next key/value pair of the deserialized data.
+   * The end of the data is detected via ndpi_deserialize_get_item_type()
+   * returning ndpi_serialization_unknown
+   *
+   * @return 0 in case of success, -2 if the buffer is malformed or truncated
+   */
   int ndpi_deserialize_next(ndpi_deserializer *deserializer);
 
+  /* Read the key of the current item.
+     They return 0 in case of success, -1 if the key type does not match
+     and -2 if the buffer is malformed or truncated */
   int ndpi_deserialize_key_uint32(ndpi_deserializer *deserializer, u_int32_t *key);
   int ndpi_deserialize_key_string(ndpi_deserializer *deserializer, ndpi_string *key);
 
+  /* Read the value of the current item.
+     They return 0 in case of success, -1 if the value type does not match
+     and -2 if the buffer is malformed or truncated */
   int ndpi_deserialize_value_uint32(ndpi_deserializer *deserializer, u_int32_t *value);
   int ndpi_deserialize_value_uint64(ndpi_deserializer *deserializer, u_int64_t *value);
   int ndpi_deserialize_value_int32(ndpi_deserializer *deserializer, int32_t *value);
@@ -1934,7 +2661,18 @@ extern "C" {
   int ndpi_deserialize_value_double(ndpi_deserializer *deserializer, double *value);
   int ndpi_deserialize_value_string(ndpi_deserializer *deserializer, ndpi_string *value);
 
+  /**
+   * Copy the current key/value pair into a serializer
+   *
+   * @return 0 in case of success, a negative error code otherwise
+   */
   int ndpi_deserialize_clone_item(ndpi_deserializer *deserializer, ndpi_serializer *serializer);
+
+  /**
+   * Copy all the remaining key/value pairs into a serializer
+   *
+   * @return 0 in case of success, a negative error code otherwise
+   */
   int ndpi_deserialize_clone_all(ndpi_deserializer *deserializer, ndpi_serializer *serializer);
 
   /*
@@ -1946,65 +2684,252 @@ extern "C" {
 
   /* Data analysis */
   struct ndpi_analyze_struct* ndpi_alloc_data_analysis(u_int16_t _max_series_len);
+  /**
+   * Same as ndpi_alloc_data_analysis() but initializing the series
+   * with the values passed by the caller
+   *
+   * @return the analysis struct or NULL on allocation failure
+   */
   struct ndpi_analyze_struct* ndpi_alloc_data_analysis_from_series(const u_int32_t *values, u_int16_t num_values);
+
+  /**
+   * Initialize a previously allocated series of at most _max_series_len values
+   */
   void ndpi_init_data_analysis(struct ndpi_analyze_struct *s, u_int16_t _max_series_len);
+
+  /**
+   * Free a data analysis struct
+   *
+   * @par    free_pointer = if true the struct itself is freed too,
+   *                        else only its internal values array
+   */
   void ndpi_free_data_analysis(struct ndpi_analyze_struct *d, u_int8_t free_pointer);
+
+  /**
+   * Remove all the values from a data analysis struct keeping its capacity
+   */
   void ndpi_reset_data_analysis(struct ndpi_analyze_struct *d);
+
+  /**
+   * Append a new value to the series (oldest values are dropped
+   * when the series is full)
+   */
   void ndpi_data_add_value(struct ndpi_analyze_struct *s, const u_int64_t value);
 
   /* Sliding-window only */
   float ndpi_data_window_average(struct ndpi_analyze_struct *s);
+  /**
+   * Variance computed only on the last sliding window values
+   */
   float ndpi_data_window_variance(struct ndpi_analyze_struct *s);
+
+  /**
+   * Standard deviation computed only on the last sliding window values
+   */
   float ndpi_data_window_stddev(struct ndpi_analyze_struct *s);
 
   /* All data */
   float ndpi_data_average(struct ndpi_analyze_struct *s);
+  /**
+   * Shannon entropy of the series
+   */
   float ndpi_data_entropy(struct ndpi_analyze_struct *s);
+
+  /**
+   * Variance computed on all the series values
+   */
   float ndpi_data_variance(struct ndpi_analyze_struct *s);
+
+  /**
+   * Standard deviation computed on all the series values
+   */
   float ndpi_data_stddev(struct ndpi_analyze_struct *s);
+
+  /**
+   * Mean (average) of the series values
+   */
   float ndpi_data_mean(struct ndpi_analyze_struct *s);
+
+  /**
+   * Burstiness of the series (max value / average)
+   */
   float ndpi_data_burstiness(struct ndpi_analyze_struct *s);
+
+  /**
+   * Mean absolute jitter (average of the absolute differences
+   * between consecutive values)
+   */
   float ndpi_data_jitter(struct ndpi_analyze_struct *s);
+
+  /**
+   * Return the last value added to the series (0 if empty)
+   */
   u_int64_t ndpi_data_last(struct ndpi_analyze_struct *s);
+
+  /**
+   * Return the minimum value of the series (0 if empty)
+   */
   u_int64_t ndpi_data_min(struct ndpi_analyze_struct *s);
+
+  /**
+   * Return the maximum value of the series (0 if empty)
+   */
   u_int64_t ndpi_data_max(struct ndpi_analyze_struct *s);
+
+  /**
+   * Return the directional ratio (sent - received) / (sent + received);
+   * 0 if both are 0. It is typically used to detect asymmetric traffic
+   */
   float ndpi_data_ratio(u_int32_t sent, u_int32_t rcvd);
 
   /* ******************************* */
 
+  /* Relative Strength Index (RSI)
+     RSI = 100 - [ 100 / (1 + (Average gain/Average loss)) ]
+     https://www.investopedia.com/terms/r/rsi.asp
+  */
+  /**
+   * Allocate the internal buffers for the RSI computation
+   *
+   * @par    s                   = the RSI struct to initialize
+   * @par    num_learning_values = the size of the learning window
+   * @return  0 in case of success, -1 otherwise
+   */
   int ndpi_alloc_rsi(struct ndpi_rsi_struct *s, u_int16_t num_learning_values);
+
+  /**
+   * Free an RSI struct previously initialized with ndpi_alloc_rsi()
+   */
   void  ndpi_free_rsi(struct ndpi_rsi_struct *s);
+
+  /**
+   * Add a new value to the RSI computation and return the
+   * current RSI value (0..100)
+   */
   float ndpi_rsi_add_value(struct ndpi_rsi_struct *s, const u_int32_t value);
 
   /* ******************************* */
 
+  /* Holt-Winters (triple exponential smoothing) forecasting
+     https://en.wikipedia.org/wiki/Holt%E2%80%93Winters_forecasting_method
+  */
+  /**
+   * Initialize a Holt-Winters forecaster
+   *
+   * @par    hw                = the Holt-Winters struct to initialize
+   * @par    num_periods       = the number of seasonal periods
+   * @par    additive_seeasonal = 1 for additive, 0 for multiplicative seasonality
+   * @par    alpha, beta, gamma = the smoothing parameters (0..1)
+   * @par    significance      = the significance used to compute the
+   *                             confidence band (0..1)
+   * @return  0 in case of success, -1 otherwise
+   */
   int  ndpi_hw_init(struct ndpi_hw_struct *hw, u_int16_t num_periods, u_int8_t additive_seeasonal,
 		    double alpha, double beta, double gamma, float significance);
+
+  /**
+   * Free a Holt-Winters forecaster
+   */
   void ndpi_hw_free(struct ndpi_hw_struct *hw);
+
+  /**
+   * Add a new observed value and compute the forecast of the next value
+   *
+   * @par    value           = the newly observed value
+   * @par    forecast        = the forecasted value [out]
+   * @par    confidence_band = the value +/- around the forecast within which
+   *                          the observed value is not an anomaly [out]
+   * @return  1 on normal processing (forecast and band are meaningful),
+   *          0 while still in the learning phase (outputs are zero),
+   *          -1 on error
+   */
   int  ndpi_hw_add_value(struct ndpi_hw_struct *hw, const u_int64_t value, double *forecast,  double *confidence_band);
+
+  /**
+   * Reset a Holt-Winters forecaster keeping its configuration
+   */
   void ndpi_hw_reset(struct ndpi_hw_struct *hw);
 
   /* ******************************* */
 
+  /* Single Exponential Smoothing (SES) forecasting
+     https://en.wikipedia.org/wiki/Exponential_smoothing
+  */
+  /**
+   * Initialize a SES forecaster
+   *
+   * @par    ses         = the SES struct to initialize
+   * @par    alpha       = the smoothing parameter (0..1)
+   * @par    significance = the significance used to compute the
+   *                       confidence band (0..1)
+   * @return  0 in case of success, -1 otherwise
+   */
   int ndpi_ses_init(struct ndpi_ses_struct *ses, double alpha, float significance);
+
+  /**
+   * Add a new observed value and compute the forecast of the next value
+   *
+   * @par    _value          = the newly observed value
+   * @par    forecast        = the forecasted value [out]
+   * @par    confidence_band = the value +/- around the forecast within which
+   *                          the observed value is not an anomaly [out]
+   * @return  1 on normal processing (forecast and band are meaningful),
+   *          0 while still in the learning phase
+   */
   int ndpi_ses_add_value(struct ndpi_ses_struct *ses, const double _value, double *forecast, double *confidence_band);
+
+  /**
+   * Fit the smoothing parameter (alpha) on the passed values
+   *
+   * @par    values    = the values to fit the model on
+   * @par    num_values = the number of values
+   * @par    ret_alpha = the fitted alpha [out]
+   */
   void ndpi_ses_fitting(double *values, u_int32_t num_values, float *ret_alpha);
+
+  /**
+   * Reset a SES forecaster keeping its configuration
+   */
   void ndpi_ses_reset(struct ndpi_ses_struct *ses);
 
   /* ******************************* */
 
+  /**
+   * Compute the MD5 hash of a buffer
+   *
+   * @par    data     = the data to hash
+   * @par    data_len = the length of the data
+   * @par    hash     = the 16 bytes MD5 hash [out]
+   */
   void ndpi_md5(const u_char *data, size_t data_len, u_char hash[16]);
+
+  /**
+   * Compute the SHA-256 hash of a buffer
+   *
+   * @par    data     = the data to hash
+   * @par    data_len = the length of the data
+   * @par    sha_hash = the 32 bytes SHA-256 hash [out]
+   */
   void ndpi_sha256(const u_char *data, size_t data_len, u_int8_t sha_hash[32]);
 
+  /* CRC16 (CCITT, CCITT-FALSE, XMODEM and X-25 flavors) and CRC32
+     checksums; ndpi_crc32() takes the initial CRC value as third argument */
   u_int16_t ndpi_crc16_ccit(const void* data, size_t n_bytes);
   u_int16_t ndpi_crc16_ccit_false(const void *data, size_t n_bytes);
   u_int16_t ndpi_crc16_xmodem(const void *data, size_t n_bytes);
   u_int16_t ndpi_crc16_x25(const void* data, size_t n_bytes);
   u_int32_t ndpi_crc32(const void *data, size_t length, u_int32_t crc);
+
+  /**
+   * Return the nearest power of two of x (x itself if it is a power of two)
+   */
   u_int32_t ndpi_nearest_power_of_two(u_int32_t x);
 
   /* ******************************* */
 
+  /* String hash functions: the ndpi_quick_hash* ones are djb2-like,
+     the ndpi_hash_string* ones are Jenkins one-at-a-time hashes and
+     the ndpi_murmur_hash* ones are MurmurHash based */
   u_int32_t ndpi_quick_hash(const unsigned char *str, u_int str_len);
   u_int64_t ndpi_quick_hash64(const char *str, u_int str_len);
   u_int32_t ndpi_hash_string(const char *str);
@@ -2015,14 +2940,55 @@ extern "C" {
 
   /* ******************************* */
 
+  /* Convert a hexadecimal string to its binary representation.
+     Returns the number of bytes written to out */
   u_int ndpi_hex2bin(u_char *out, u_int out_len, u_char* in, u_int in_len);
+  /* Convert a binary buffer to its hexadecimal string representation.
+     Returns the number of bytes written to out (twice the input length) */
   u_int ndpi_bin2hex(u_char *out, u_int out_len, u_char* in, u_int in_len);
 
   /* ******************************* */
 
+  /* Double Exponential Smoothing (DES / Holt's linear trend method)
+     https://en.wikipedia.org/wiki/Exponential_smoothing#Double_exponential_smoothing
+  */
+  /**
+   * Initialize a DES forecaster
+   *
+   * @par    des         = the DES struct to initialize
+   * @par    alpha       = the smoothing parameter (0..1)
+   * @par    beta        = the trend parameter (0..1)
+   * @par    significance = the significance used to compute the
+   *                       confidence band (0..1)
+   * @return  0 in case of success, -1 otherwise
+   */
   int ndpi_des_init(struct ndpi_des_struct *des, double alpha, double beta, float significance);
+
+  /**
+   * Add a new observed value and compute the forecast of the next value
+   *
+   * @par    _value          = the newly observed value
+   * @par    forecast        = the forecasted value [out]
+   * @par    confidence_band = the value +/- around the forecast within which
+   *                          the observed value is not an anomaly [out]
+   * @return  1 on normal processing (forecast and band are meaningful),
+   *          0 while still in the learning phase (outputs are zero)
+   */
   int ndpi_des_add_value(struct ndpi_des_struct *des, const double _value, double *forecast, double *confidence_band);
+
+  /**
+   * Fit the smoothing parameters (alpha and beta) on the passed values
+   *
+   * @par    values    = the values to fit the model on
+   * @par    num_values = the number of values
+   * @par    ret_alpha = the fitted alpha [out]
+   * @par    ret_beta  = the fitted beta [out]
+   */
   void ndpi_des_fitting(double *values, u_int32_t num_values, float *ret_alpha, float *ret_beta);
+
+  /**
+   * Reset a DES forecaster keeping its configuration
+   */
   void ndpi_des_reset(struct ndpi_des_struct *des);
 
   /* ******************************* */
@@ -2057,48 +3023,179 @@ extern "C" {
 
   /* ******************************* */
 
+  /**
+   * Allocate an anomaly model for vectors of n_features features
+   *
+   * @return the anomaly model or NULL on allocation failure
+   */
   ndpi_anomaly_model* ndpi_alloc_anomaly_model(u_int16_t n_features);
+
+  /**
+   * Free an anomaly model created with ndpi_alloc_anomaly_model()
+   */
   void ndpi_free_anomaly_model(ndpi_anomaly_model *m);
+
+  /**
+   * Train the anomaly model on the passed training data
+   * (a row-major matrix of n_features values per row)
+   *
+   * @return true on success, false otherwise
+   */
   bool ndpi_train_anomaly_model(ndpi_anomaly_model *m, double *training_data);
+
+  /**
+   * Check whether the passed testing data is anomalous with respect
+   * to the trained model
+   *
+   * @return true if the data is an anomaly, false otherwise
+   */
   bool ndpi_compute_anomaly_score(ndpi_anomaly_model *m, double *testing_data);
 
   /* ******************************* */
 
+  /**
+   * Initialize a jitter estimator that tracks the last num_periods values
+   *
+   * @return  0 in case of success, -1 otherwise
+   */
   int   ndpi_jitter_init(struct ndpi_jitter_struct *hw, u_int16_t num_periods);
+
+  /**
+   * Free a jitter estimator initialized with ndpi_jitter_init()
+   */
   void  ndpi_jitter_free(struct ndpi_jitter_struct *hw);
+
+  /**
+   * Add a new value to the jitter estimator and return the
+   * current jitter value
+   */
   float ndpi_jitter_add_value(struct ndpi_jitter_struct *s, const float value);
 
   /* ******************************* */
 
+  /**
+   * Convert a directional traffic ratio (see ndpi_data_ratio)
+   * into its string representation ("Upload", "Download" or "Mixed")
+   */
   const char* ndpi_data_ratio2str(float ratio);
 
   void ndpi_data_print_window_values(struct ndpi_analyze_struct *s); /* debug */
 
+  /**
+   * Check a URL for risky patterns (XSS, SQL/RCE injection,
+   * suspicious URLs, ...)
+   *
+   * @par    ndpi_str = the detection module
+   * @par    flow     = the flow the URL belongs to
+   * @par    url      = the URL to check
+   * @return NDPI_NO_RISK if the URL is clean, else the detected risk
+   */
   ndpi_risk_enum ndpi_validate_url(struct ndpi_detection_module_struct *ndpi_str,
 				   struct ndpi_flow_struct *flow, char *url);
 
+  /**
+   * Check whether a protocol has been detected
+   * (i.e. master/app protocol or category are not unknown/unspecified)
+   *
+   * @return 1 if a protocol has been detected, 0 otherwise
+   */
   u_int8_t ndpi_is_protocol_detected(ndpi_protocol proto);
+
+  /**
+   * Serialize the TLS blocks of a flow into a serializer
+   */
   void ndpi_serialize_tls_blocks(struct ndpi_detection_module_struct *ndpi_struct,
 				 ndpi_serializer *serializer,
 				 struct ndpi_flow_struct *flow);
+
+  /**
+   * Serialize the risk bitmask and its score into a serializer
+   */
   void ndpi_serialize_risk(ndpi_serializer *serializer, ndpi_risk risk);
+
+  /**
+   * Serialize the client/server risk score of a risk into a serializer
+   */
   void ndpi_serialize_risk_score(ndpi_serializer *serializer, ndpi_risk_enum risk);
+
+  /**
+   * Serialize the confidence of a classification into a serializer
+   * (it is a no-op if the confidence is unknown)
+   */
   void ndpi_serialize_confidence(ndpi_serializer *serializer, ndpi_confidence_t confidence);
+
+  /**
+   * Serialize the protocol block (master/app protocol, risk and
+   * confidence) of a flow into a serializer
+   */
   void ndpi_serialize_proto(struct ndpi_detection_module_struct *ndpi_struct,
                             ndpi_serializer *serializer,
                             ndpi_risk risk,
                             ndpi_confidence_t confidence,
                             ndpi_protocol l7_protocol);
+
+  /**
+   * Return the string representation of a risk
+   */
   const char* ndpi_risk2str(ndpi_risk_enum risk);
+
+  /**
+   * Return the C identifier string of a risk enum
+   * (e.g. "NDPI_URL_POSSIBLE_XSS")
+   */
   const char* ndpi_risk2code(ndpi_risk_enum risk);
+
+  /**
+   * Return the risk matching the given code (see ndpi_risk2code)
+   * (NDPI_MAX_RISK if no match was found)
+   */
   ndpi_risk_enum ndpi_code2risk(const char* risk);
+
+  /**
+   * Return the string representation of a risk severity
+   */
   const char* ndpi_severity2str(ndpi_risk_severity s);
+
+  /**
+   * Return the info (severity, ...) of a risk or NULL if unknown
+   */
   ndpi_risk_info* ndpi_risk2severity(ndpi_risk_enum risk);
+
+  /**
+   * Compute the score of a risk bitmask and split it into a
+   * client score and a server score
+   *
+   * @par    client_score = the client score [out]
+   * @par    server_score = the server score [out]
+   * @return the total risk score
+   */
   u_int16_t ndpi_risk2score(ndpi_risk risk,
 			    u_int16_t *client_score, u_int16_t *server_score);
+
+  /**
+   * Format an address:port pair into buf
+   *
+   * @return buf or NULL on error
+   */
   char* print_ndpi_address_port(ndpi_address_port *ap, char *buf, u_int buf_len);
+
+  /**
+   * Check whether an issuer DN is in the list of trusted DNs
+   * configured via ndpi_add_trusted_issuer_dn()
+   *
+   * @return 1 if the DN is trusted, 0 otherwise
+   */
   u_int8_t ndpi_check_issuerdn_risk_exception(struct ndpi_detection_module_struct *ndpi_str,
 					      char *issuerDN);
+
+  /**
+   * Check whether a flow matches one of the configured risk exceptions
+   * (e.g. hostname or IP based exceptions)
+   *
+   * @par    num_params = the number of parameters to check
+   * @par    params     = the parameters to check
+   * @return 1 if a risk exception was found, 0 otherwise
+   */
   u_int8_t ndpi_check_flow_risk_exceptions(struct ndpi_detection_module_struct *ndpi_str,
 					   u_int num_params,
 					   ndpi_risk_params params[]);
@@ -2109,11 +3206,22 @@ extern "C" {
 
   /* Memory lifecycle */
   int ndpi_hll_init(struct ndpi_hll *hll, u_int8_t bits);
+  /**
+   * Destroy a HyperLogLog instance
+   */
   void ndpi_hll_destroy(struct ndpi_hll *hll);
+
+  /**
+   * Reset a HyperLogLog instance removing all the added values
+   */
   void ndpi_hll_reset(struct ndpi_hll *hll);
 
   /* Add values */
   int ndpi_hll_add(struct ndpi_hll *hll, const char *data, size_t data_len);
+
+  /**
+   * Same as ndpi_hll_add() but for a 32 bit numeric value
+   */
   int ndpi_hll_add_number(struct ndpi_hll *hll, u_int32_t value) ;
 
   /* Get cardinality estimation */
@@ -2124,8 +3232,20 @@ extern "C" {
   /* Count-Min Sketch [count how many times a value has been observed] */
 
   struct ndpi_cm_sketch *ndpi_cm_sketch_init(u_int16_t depth);
+  /**
+   * Add a new observation of an element to the sketch
+   */
   void ndpi_cm_sketch_add(struct ndpi_cm_sketch *sketch, u_int32_t element);
+
+  /**
+   * Return the estimated number of observations of an element
+   * (it can be affected by false positives)
+   */
   u_int32_t ndpi_cm_sketch_count(struct ndpi_cm_sketch *sketch, u_int32_t element);
+
+  /**
+   * Destroy a Count-Min Sketch
+   */
   void ndpi_cm_sketch_destroy(struct ndpi_cm_sketch *sketch);
 
   /* ******************************* */
@@ -2133,6 +3253,11 @@ extern "C" {
   /* PopCount [count how many bits are set to 1] */
 
   int ndpi_popcount_init(struct ndpi_popcount *h);
+
+  /**
+   * Count the number of bits set to 1 in the passed buffer
+   * and add it to the cumulative count of the structure
+   */
   void ndpi_popcount_count(struct ndpi_popcount *h, const u_int8_t *buf, u_int32_t buf_len);
 
   /* ******************************* */
@@ -2142,17 +3267,86 @@ extern "C" {
 
   /* ******************************* */
 
+  /**
+   * Initialize a bin (a fixed size vector of counters)
+   *
+   * @par    b         = the bin to initialize
+   * @par    f         = the family of the bin (it defines the slot type)
+   * @par    num_bins  = the number of slots
+   * @return  0 in case of success, -1 otherwise
+   */
   int  ndpi_init_bin(struct ndpi_bin *b, enum ndpi_bin_family f, u_int16_t num_bins);
+
+  /**
+   * Free a bin initialized with ndpi_init_bin()
+   */
   void ndpi_free_bin(struct ndpi_bin *b);
+
+  /**
+   * Duplicate a bin; the caller is responsible for freeing the copy
+   *
+   * @return the cloned bin or NULL on allocation failure
+   */
   struct ndpi_bin* ndpi_clone_bin(struct ndpi_bin *b);
+
+  /**
+   * Increment the value of a slot by val
+   */
   void ndpi_inc_bin(struct ndpi_bin *b, u_int16_t slot_id, u_int64_t val);
+
+  /**
+   * Set the value of a slot
+   */
   void ndpi_set_bin(struct ndpi_bin *b, u_int16_t slot_id, u_int64_t value);
+
+  /**
+   * Return the value of a slot (0 if the bin is empty)
+   */
   u_int64_t ndpi_get_bin_value(struct ndpi_bin *b, u_int16_t slot_id);
+
+  /**
+   * Reset all the slots of a bin to 0
+   */
   void ndpi_reset_bin(struct ndpi_bin *b);
+
+  /**
+   * Normalize a bin so that its slots sum up to 100
+   */
   void ndpi_normalize_bin(struct ndpi_bin *b);
+
+  /**
+   * Render a bin into out_buf as a string
+   *
+   * @par    normalize_first = if true the bin is normalized before rendering
+   * @par    out_buf         = the destination buffer
+   * @par    out_buf_len     = the size of out_buf
+   * @return out_buf or NULL on error
+   */
   char* ndpi_print_bin(struct ndpi_bin *b, u_int8_t normalize_first, char *out_buf, u_int out_buf_len);
+
+  /**
+   * Compute the similarity between two bins
+   *
+   * @par    normalize_first        = if true the bins are normalized before
+   *                                 the comparison
+   * @par    similarity_max_threshold = the maximum allowed distance
+   * @return -1 if the bins are not comparable, -2 if they are not similar
+   *         enough, else the similarity/distance value
+   */
   float ndpi_bin_similarity(struct ndpi_bin *b1, struct ndpi_bin *b2,
 			    u_int8_t normalize_first, float similarity_max_threshold);
+
+  /**
+   * Cluster bins with the k-means algorithm
+   * (https://en.wikipedia.org/wiki/K-means_clustering)
+   *
+   * @par    bins        = the bins to cluster [in]
+   * @par    num_bins    = the number of bins to cluster
+   * @par    num_clusters = the desired number of clusters
+   * @par    cluster_ids = the cluster id of each bin [out]
+   * @par    centroids   = the centroid of each cluster [out] (optional)
+   * @return  0 in case of success, -1 otherwise
+   */
   int ndpi_cluster_bins(struct ndpi_bin *bins, u_int16_t num_bins,
 			u_int8_t num_clusters, u_int16_t *cluster_ids,
 			struct ndpi_bin *centroids);
@@ -2204,10 +3398,28 @@ extern "C" {
     with ball tree, data is a vector of vector pointers (no array)
   */
   ndpi_btree* ndpi_btree_init(double **data, u_int32_t n_rows, u_int32_t n_columns);
+
+  /**
+   * Run a k-nearest-neighbors query on a ball tree
+   *
+   * @par    query_data              = the query vectors [in]
+   * @par    query_data_num_rows     = the number of query vectors
+   * @par    query_data_num_columns  = the number of dimensions of each vector
+   * @par    max_num_results         = the maximum number of results per query
+   * @return the k-NN results (they must be freed with ndpi_free_knn())
+   */
   ndpi_knn ndpi_btree_query(ndpi_btree *b, double **query_data,
 			    u_int32_t query_data_num_rows, u_int32_t query_data_num_columns,
 			    u_int32_t max_num_results);
+
+  /**
+   * Free the results of a k-NN query
+   */
   void ndpi_free_knn(ndpi_knn knn);
+
+  /**
+   * Free a ball tree created with ndpi_btree_init()
+   */
   void ndpi_free_btree(ndpi_btree *tree);
 
   /* ******************************* */
@@ -2285,6 +3497,14 @@ extern "C" {
 
   /* ******************************* */
 
+  /**
+   * Quick hash of a 16 bytes long memory block based on two
+   * independent linear congruential generators (used e.g. to hash
+   * pairs of addresses)
+   *
+   * @par    in_16_bytes_long = pointer to the 16 bytes long block to hash
+   * @return the 32 bit hash of the block
+   */
   u_int32_t ndpi_quick_16_byte_hash(const u_int8_t *in_16_bytes_long);
 
   /* ******************************* */
@@ -2321,6 +3541,14 @@ extern "C" {
    */
   int ndpi_hash_find_entry(ndpi_str_hash *h, const char *key, u_int key_len,
 			   u_int64_t *value /* out */);
+  /**
+   * Same as ndpi_hash_find_entry() but it also returns the list of
+   * extra data associated with the entry (if any)
+   *
+   * @par    extra_data = the extra data list [out]
+   * @return 0 if an entry with that key was found, a positive
+   *         error code otherwise
+   */
   int ndpi_hash_find_entry_extra(ndpi_str_hash *h, const char *key, u_int key_len,
 				 u_int64_t *value /* out */,
 				 ndpi_list **extra_data /* out */);
@@ -2340,21 +3568,55 @@ extern "C" {
 			  char *extra_data /* Allocated by caller */);
 
   typedef void (*ndpi_hash_walk_iter)(char *key, u_int64_t value64, void *data);
+
+  /**
+   * Walk the whole hashmap calling cb() for each entry
+   *
+   * @par    h    = pointer to the hash map
+   * @par    cb   = the callback invoked for each entry
+   * @par    data = opaque pointer passed to the callback
+   */
   void ndpi_hash_walk(ndpi_str_hash **h, ndpi_hash_walk_iter cb, void *data);
 
+  /**
+   * Copy the statistics of a hashmap into the passed struct
+   */
   void ndpi_hash_get_stats(ndpi_str_hash *h, struct ndpi_str_hash_stats *stats);
+
+  /**
+   * Copy the statistics of one of the hashmaps of the detection module
+   *
+   * @par    hash_type = which hashmap
+   * @par    stats     = buffer where to save the stats [out]
+   * @return  0 in case of success, -1 otherwise
+   */
   int ndpi_get_hash_stats(struct ndpi_detection_module_struct *ndpi_struct,
                           str_hash_type hash_type,
                           struct ndpi_str_hash_stats *stats);
 
   /* ******************************* */
 
+  /**
+   * Initialize an empty singly linked list
+   */
   void ndpi_list_init(ndpi_list *l);
+
+  /**
+   * Free a singly linked list and the values it holds
+   */
   void ndpi_list_free(ndpi_list *l);
+
+  /**
+   * Append a value at the end of the list
+   *
+   * @return true on success, false otherwise
+   */
   bool ndpi_list_append(ndpi_list *l, void *value);
 
   /* ******************************* */
 
+  /* Return the string representations of the IKEv2 encryption (encr),
+     PRF (prf), integrity (integ) and Diffie-Hellman group (dh) identifiers */
   const char *ndpi_ikev2_encr_name(u_int16_t id);
   const char *ndpi_ikev2_prf_name(u_int16_t id);
   const char *ndpi_ikev2_integ_name(u_int16_t id);
@@ -2362,16 +3624,69 @@ extern "C" {
   
   /* ******************************* */
 
+  /**
+   * Load the GeoIP database files (MaxMind DB format): one for the
+   * city/country data and one for the ASN data (both are required)
+   *
+   * @par    ip_city_data = the path of the city GeoIP file
+   * @par    ip_as_data   = the path of the ASN GeoIP file
+   * @return  0 in case of success, a negative error code otherwise
+   */
   int ndpi_load_geoip(struct ndpi_detection_module_struct *ndpi_str,
 		      const char *ip_city_data, const char *ip_as_data);
+
+  /**
+   * Free the GeoIP data loaded with ndpi_load_geoip()
+   */
   void ndpi_free_geoip(struct ndpi_detection_module_struct *ndpi_str);
+
+  /**
+   * Return the Autonomous System Number (ASN) of an IP address
+   *
+   * @par    ip  = the IP address in string format
+   * @par    asn = the ASN [out]
+   * @return  0 in case of success, -2 otherwise
+   */
   int ndpi_get_geoip_asn(struct ndpi_detection_module_struct *ndpi_str,
 			 char *ip, u_int32_t *asn);
+
+  /**
+   * Return the Autonomous System Organization (ASO) of an IP address
+   *
+   * @par    ip      = the IP address in string format
+   * @par    aso     = the ASO name [out]
+   * @par    aso_len = the size of aso
+   * @return  0 in case of success, -2 otherwise
+   */
   int ndpi_get_geoip_aso(struct ndpi_detection_module_struct *ndpi_str,
 			 char *ip, char *aso, u_int8_t aso_len);
+
+  /**
+   * Return the country code and the continent of an IP address
+   *
+   * @par    ip          = the IP address in string format
+   * @par    country_code = the country code [out]
+   * @par    country_code_len = the size of country_code
+   * @par    continent   = the continent [out]
+   * @par    continent_len = the size of continent
+   * @return  0 in case of success, -2 otherwise
+   */
   int ndpi_get_geoip_country_continent(struct ndpi_detection_module_struct *ndpi_str, char *ip,
 				       char *country_code, u_int8_t country_code_len,
 				       char *continent, u_int8_t continent_len);
+
+  /**
+   * Return the country code, the continent and the city of an IP address
+   *
+   * @par    ip          = the IP address in string format
+   * @par    country_code = the country code [out]
+   * @par    country_code_len = the size of country_code
+   * @par    continent   = the continent [out]
+   * @par    continent_len = the size of continent
+   * @par    city        = the city [out]
+   * @par    city_len    = the size of city
+   * @return  0 in case of success, -2 otherwise
+   */
   int ndpi_get_geoip_country_continent_city(struct ndpi_detection_module_struct *ndpi_str, char *ip,
 					    char *country_code, u_int8_t country_code_len,
 					    char *continent, u_int8_t continent_len,
@@ -2379,6 +3694,10 @@ extern "C" {
 
   /* ******************************* */
 
+  /**
+   * Return the name (host server name) of a flow or an empty
+   * string if not available
+   */
   char* ndpi_get_flow_name(struct ndpi_flow_core_struct *core);
 
   /* ******************************* */
@@ -2393,27 +3712,89 @@ extern "C" {
   */
 
   ndpi_bitmap* ndpi_bitmap_alloc(void);
+
+  /**
+   * Free a bitmap created with ndpi_bitmap_alloc()
+   */
   void ndpi_bitmap_free(ndpi_bitmap* b);
+
+  /**
+   * Duplicate a bitmap; the caller is responsible for freeing the copy
+   */
   ndpi_bitmap* ndpi_bitmap_copy(ndpi_bitmap* b);
+
+  /**
+   * Return the number of distinct values stored in the bitmap
+   */
   u_int64_t ndpi_bitmap_cardinality(ndpi_bitmap* b);
+
+  /**
+   * Check whether the bitmap is empty
+   */
   bool ndpi_bitmap_is_empty(ndpi_bitmap* b);
+
+  /**
+   * Add a value to the bitmap
+   */
   void ndpi_bitmap_set(ndpi_bitmap* b, u_int64_t value);
+
+  /**
+   * Remove a value from the bitmap
+   */
   void ndpi_bitmap_unset(ndpi_bitmap* b, u_int64_t value);
+
+  /**
+   * Check whether a value is set in the bitmap
+   */
   bool ndpi_bitmap_isset(ndpi_bitmap* b, u_int64_t value);
 
+  /**
+   * Serialize the bitmap into a newly allocated buffer
+   *
+   * @par    buf = the serialized buffer [out] (the caller MUST free it)
+   * @return the number of bytes written to *buf
+   */
   size_t ndpi_bitmap_serialize(ndpi_bitmap* b, char **buf);
+
+  /**
+   * Deserialize a bitmap previously serialized with ndpi_bitmap_serialize()
+   *
+   * @return the bitmap or NULL if the buffer is malformed
+   */
   ndpi_bitmap* ndpi_bitmap_deserialize(char *buf, size_t buf_len);
 
+  /* Set operations: a = a <op> b (in place) */
   void ndpi_bitmap_and(ndpi_bitmap* a, ndpi_bitmap* b_and);
+  /* Return a newly allocated bitmap as a AND b */
   ndpi_bitmap* ndpi_bitmap_and_alloc(ndpi_bitmap* a, ndpi_bitmap* b_and);
   void ndpi_bitmap_andnot(ndpi_bitmap* a, ndpi_bitmap* b_and);
   void ndpi_bitmap_or(ndpi_bitmap* a, ndpi_bitmap* b_or);
+  /* Return a newly allocated bitmap as a OR b */
   ndpi_bitmap* ndpi_bitmap_or_alloc(ndpi_bitmap* a, ndpi_bitmap* b_and);
   void ndpi_bitmap_xor(ndpi_bitmap* a, ndpi_bitmap* b_xor);
+
+  /**
+   * Optimize (compact) a bitmap after several set operations
+   */
   void ndpi_bitmap_optimize(ndpi_bitmap* a);
 
+  /**
+   * Allocate an iterator to walk through the values of a bitmap
+   * (in ascending order)
+   */
   ndpi_bitmap_iterator* ndpi_bitmap_iterator_alloc(ndpi_bitmap* b);
+
+  /**
+   * Free an iterator created with ndpi_bitmap_iterator_alloc()
+   */
   void ndpi_bitmap_iterator_free(ndpi_bitmap* b);
+
+  /**
+   * Move to the next value of the bitmap
+   *
+   * @par    value = the current value [out]
+   * @return true if a value was returned, false at the end of the bitmap
+   */
   bool ndpi_bitmap_iterator_next(ndpi_bitmap_iterator* i, u_int64_t *value);
 
   /* ******************************* */
@@ -2429,10 +3810,39 @@ extern "C" {
    */
 
   ndpi_bitmap64_fuse* ndpi_bitmap64_fuse_alloc(void);
+
+  /**
+   * Add a value to the filter
+   *
+   * @return true on success, false otherwise (note: adding values after
+   *         the filter has been compressed requires a re-build)
+   */
   bool ndpi_bitmap64_fuse_set(ndpi_bitmap64_fuse *b, u_int64_t value);
+
+  /**
+   * Compress the filter to make it searchable; a compressed filter
+   * is immutable (values cannot be added afterwards)
+   *
+   * @return true on success, false otherwise
+   */
   bool ndpi_bitmap64_fuse_compress(ndpi_bitmap64_fuse *b);
+
+  /**
+   * Check whether a value is in the filter (the filter is compressed
+   * on the first search if needed). Be prepared to false positives
+   *
+   * @return true if the value may be in the filter, false otherwise
+   */
   bool ndpi_bitmap64_fuse_isset(ndpi_bitmap64_fuse *b, u_int64_t value);
+
+  /**
+   * Free a filter created with ndpi_bitmap64_fuse_alloc()
+   */
   void ndpi_bitmap64_fuse_free(ndpi_bitmap64_fuse *b);
+
+  /**
+   * Return the memory size (in bytes) of the compressed filter
+   */
   u_int32_t ndpi_bitmap64_fuse_size(ndpi_bitmap64_fuse *b);
 
   /* ******************************* */
@@ -2467,8 +3877,19 @@ extern "C" {
   bool         ndpi_filter_add_string(ndpi_filter *f, char *string); /* returns true on success, false on failure */
   bool         ndpi_filter_contains(ndpi_filter *f, u_int32_t value); /* returns true on success, false on failure */
   bool         ndpi_filter_contains_string(ndpi_filter *f, char *string); /* returns true on success, false on failure */
+  /**
+   * Free a filter created with ndpi_filter_alloc()
+   */
   void         ndpi_filter_free(ndpi_filter *f);
+
+  /**
+   * Return the serialized size (in bytes) of the filter
+   */
   size_t       ndpi_filter_size(ndpi_filter *f);
+
+  /**
+   * Return the number of distinct values stored in the filter
+   */
   u_int32_t    ndpi_filter_cardinality(ndpi_filter *f);
 
   /* ******************************* */
@@ -2479,15 +3900,47 @@ extern "C" {
   */
 
   ndpi_domain_classify* ndpi_domain_classify_alloc(void);
+
+  /**
+   * Free a domain classifier created with ndpi_domain_classify_alloc()
+   */
   void ndpi_domain_classify_free(ndpi_domain_classify *s);
+
+  /**
+   * Return the serialized size (in bytes) of the classifier
+   */
   u_int32_t ndpi_domain_classify_size(ndpi_domain_classify *s);
+
+  /**
+   * Associate a domain (and its subdomains) with a class id
+   *
+   * @par    class_id = the class to associate with the domain
+   * @par    domain   = the domain to add
+   * @return true on success, false otherwise
+   */
   bool ndpi_domain_classify_add(struct ndpi_detection_module_struct *ndpi_mod,
 				ndpi_domain_classify *s,
 				u_int64_t class_id, char *domain);
+
+  /**
+   * Add all the domains of a file (one domain per line) with the
+   * same class id
+   *
+   * @par    file_path = the path of the file holding the domains
+   * @return the number of added domains, or 0 on error
+   */
   u_int32_t ndpi_domain_classify_add_domains(struct ndpi_detection_module_struct *ndpi_mod,
 					     ndpi_domain_classify *s,
 					     u_int64_t class_id,
 					     char *file_path);
+
+  /**
+   * Match a hostname against the classified domains: a hostname
+   * matches if it is or is a subdomain of a classified domain
+   *
+   * @par    class_id = the class id of the matching domain [out]
+   * @return true if a match was found, false otherwise
+   */
   bool ndpi_domain_classify_hostname(struct ndpi_detection_module_struct *ndpi_mod,
 				     ndpi_domain_classify *s,
 				     u_int64_t *class_id /* out */,
@@ -2500,11 +3953,44 @@ extern "C" {
     ability to store a category per value (as ndpi_domain_classify)
   */
   ndpi_binary_bitmap* ndpi_binary_bitmap_alloc(void);
+
+  /**
+   * Associate a value with a category
+   *
+   * @return true on success, false otherwise
+   */
   bool ndpi_binary_bitmap_set(ndpi_binary_bitmap *b, u_int64_t value, u_int8_t category);
+
+  /**
+   * Sort and compress the bitmap (it must be called before
+   * the first lookup for best search performances)
+   *
+   * @return true on success, false otherwise
+   */
   bool ndpi_binary_bitmap_compress(ndpi_binary_bitmap *b);
+
+  /**
+   * Check whether a value is in the bitmap (it is compressed
+   * on the first lookup if needed)
+   *
+   * @par    out_category = the category associated with the value [out]
+   * @return true if the value is in the bitmap, false otherwise
+   */
   bool ndpi_binary_bitmap_isset(ndpi_binary_bitmap *b, u_int64_t value, u_int8_t *out_category);
+
+  /**
+   * Free a bitmap created with ndpi_binary_bitmap_alloc()
+   */
   void ndpi_binary_bitmap_free(ndpi_binary_bitmap *b);
+
+  /**
+   * Return the memory size (in bytes) occupied by the bitmap
+   */
   u_int32_t ndpi_binary_bitmap_size(ndpi_binary_bitmap *b);
+
+  /**
+   * Return the number of distinct values stored in the bitmap
+   */
   u_int32_t ndpi_binary_bitmap_cardinality(ndpi_binary_bitmap *b);
 
   /* ******************************* */
@@ -2512,6 +3998,12 @@ extern "C" {
 
   /* ******************************* */
 
+  /**
+   * Format the risk information of a flow (ordered by severity)
+   * into out, either as JSON (use_json=1) or as plain text
+   *
+   * @return out or NULL if the flow has no risk information
+   */
   char* ndpi_get_flow_risk_info(struct ndpi_flow_struct *flow,
 				char *out, u_int out_len,
 				u_int8_t use_json);
@@ -2586,17 +4078,53 @@ extern "C" {
 
   /* ******************************* */
 
+  /**
+   * Set a configuration parameter (e.g. for a specific protocol)
+   *
+   * NOTE: this can be called only before the context is finalized
+   *
+   * @par    ndpi_str = the detection module
+   * @par    proto    = the protocol the parameter belongs to (NULL for global knobs)
+   * @par    param    = the parameter to set
+   * @par    value    = the value to set
+   * @return the error code (NDPI_CFG_OK on success)
+   */
   ndpi_cfg_error ndpi_set_config(struct ndpi_detection_module_struct *ndpi_str,
                                  const char *proto, const char *param, const char *value);
+
+  /**
+   * Same as ndpi_set_config() but for 64 bit numeric values
+   */
   ndpi_cfg_error ndpi_set_config_u64(struct ndpi_detection_module_struct *ndpi_str,
                                      const char *proto, const char *param, uint64_t value);
+
+  /**
+   * Return the string representation of a configuration parameter
+   *
+   * @par    buf     = the destination buffer
+   * @par    buf_len = the size of buf
+   * @return buf or NULL on error
+   */
   char *ndpi_get_config(struct ndpi_detection_module_struct *ndpi_str,
 			const char *proto, const char *param, char *buf, int buf_len);
+
+  /**
+   * Dump the current configuration to the passed stream
+   *
+   * @return always NULL
+   */
   char *ndpi_dump_config(struct ndpi_detection_module_struct *ndpi_str,
 			 FILE *fd);
 
+  /**
+   * Walk the host based protocol ids calling walker for each entry
+   */
   void ndpi_dump_host_based_protocol_id(struct ndpi_detection_module_struct *ndpi_str,
 					ndpi_hash_walk_iter walker, void *data);
+
+  /**
+   * Walk the host based category ids calling walker for each entry
+   */
   void ndpi_dump_host_based_category_id(struct ndpi_detection_module_struct *ndpi_str,
 					ndpi_hash_walk_iter walker, void *data);
 
@@ -2617,16 +4145,59 @@ extern "C" {
   /* ******************************* */
 
   int64_t ndpi_strtonum(const char *numstr, int64_t minval, int64_t maxval, const char **errstrp, int base);
+
+  /**
+   * Same as vsnprintf() (see man 3 vsnprintf)
+   */
   int ndpi_vsnprintf(char * str, size_t size, char const * format, va_list va_args);
+
+  /**
+   * Same as snprintf() (see man 3 snprintf)
+   */
   int ndpi_snprintf(char * str, size_t size, char const * format, ...);
+
+  /**
+   * Thread safe version of gmtime() (see man 3 gmtime_r)
+   */
   struct tm *ndpi_gmtime_r(const time_t *timep, struct tm *result);
+
+  /**
+   * Return a pointer to the last occurrence of needle in haystack,
+   * or NULL if not found
+   */
   char* ndpi_strrstr(const char *haystack, const char *needle);
+
+  /**
+   * Same as memrchr(): return a pointer to the last occurrence of the
+   * character c (converted to unsigned char) in the first n bytes of m,
+   * or NULL if not found
+   */
   void *ndpi_memrchr(const void *m, int c, size_t n);
+
+  /**
+   * Return 1 if the string s ends with suffix, 0 otherwise
+   */
   int ndpi_str_endswith(const char *s, const char *suffix);
 
   /* ******************************* */
 
+  /**
+   * Compress a string (based on shoco: https://github.com/antirez/shoco)
+   *
+   * @par    in      = the string to compress
+   * @par    len     = the length of the string
+   * @par    out     = the destination buffer
+   * @par    bufsize = the size of out
+   * @return the number of bytes written to out or 0 if the data
+   *         cannot be compressed (the result would be longer)
+   */
   size_t ndpi_compress_str(const char * in, size_t len, char * out, size_t bufsize);
+
+  /**
+   * Decompress a string compressed with ndpi_compress_str()
+   *
+   * @return the number of bytes written to out or 0 on error
+   */
   size_t ndpi_decompress_str(const char * in, size_t len, char * out, size_t bufsize);
 
   /* ******************************* */
@@ -2640,25 +4211,60 @@ extern "C" {
 
   /* ******************************* */
 
+  /**
+   * Encrypt a message with a simple AES based scheme. It is NOT
+   * intended to be used as a secure encryption mechanism
+   *
+   * @par    cleartext_msg     = the message to encrypt
+   * @par    cleartext_msg_len = the length of the message
+   * @par    encrypted_msg_len = the length of the encrypted message [out]
+   * @par    encrypt_key       = the encryption key (up to 64 bytes)
+   * @return the encrypted message (the caller MUST free it) or NULL on error
+   */
   char* ndpi_quick_encrypt(const char *cleartext_msg,
 			   u_int16_t cleartext_msg_len,
 			   u_int16_t *encrypted_msg_len,
 			   u_char encrypt_key[64]);
 
+  /**
+   * Decrypt a message encrypted with ndpi_quick_encrypt()
+   *
+   * @par    encrypted_msg     = the message to decrypt
+   * @par    encrypted_msg_len = the length of the message
+   * @par    decrypted_msg_len = the length of the decrypted message [out]
+   * @par    decrypt_key       = the decryption key (up to 64 bytes)
+   * @return the decrypted message (the caller MUST free it) or NULL on error
+   */
   char* ndpi_quick_decrypt(const char *encrypted_msg,
 			   u_int16_t encrypted_msg_len,
 			   u_int16_t *decrypted_msg_len,
 			   u_char decrypt_key[64]);
 
+  /**
+   * Fill a buffer with random bytes (based on rand())
+   *
+   * @par    buf     = the buffer to fill
+   * @par    buf_len = the number of bytes to fill
+   */
   void ndpi_fill_randombytes(unsigned char *buf,
 			     unsigned int buf_len);
 
   /* ******************************* */
 
+  /**
+   * Return the string representation of an OS hint
+   * (as detected from the TCP fingerprint or the TLS handshake)
+   */
   const char* ndpi_print_os_hint(ndpi_os os_hint);
 
   /* ******************************* */
 
+  /**
+   * Serialize the flow fingerprint (JA4/JA4r for TLS/QUIC flows,
+   * hassh/client_signature for SSH flows) into a serializer
+   *
+   * @return true if the fingerprint was serialized, false otherwise
+   */
   bool ndpi_serialize_flow_fingerprint(struct ndpi_detection_module_struct *ndpi_str,
 				       struct ndpi_flow_struct *flow, ndpi_serializer *serializer);
 
@@ -2666,32 +4272,124 @@ extern "C" {
 
   /* Address cache API */
   struct ndpi_address_cache* ndpi_init_address_cache(u_int32_t max_num_entries);
+  /**
+   * Terminate an address cache previously created with ndpi_init_address_cache()
+   */
   void ndpi_term_address_cache(struct ndpi_address_cache *cache);
+
+  /**
+   * Remove the expired entries from an address cache
+   *
+   * @par    epoch_now = the current time in seconds
+   * @return the number of purged entries
+   */
   u_int32_t ndpi_address_cache_flush_expired(struct ndpi_address_cache *cache, u_int32_t epoch_now);
+
+  /**
+   * Look for an IP address in an address cache
+   *
+   * @par    epoch_now = the current time in seconds (expired items are not returned)
+   * @return the matching cache item or NULL if not found
+   */
   struct ndpi_address_cache_item* ndpi_address_cache_find(struct ndpi_address_cache *cache, ndpi_ip_addr_t ip_addr, u_int32_t epoch_now);
+
+  /**
+   * Insert an IP address/hostname pair in an address cache
+   *
+   * @par    epoch_now = the current time in seconds
+   * @par    ttl       = the time to live in seconds (0 for no expiration)
+   * @return true on success, false otherwise
+   */
   bool ndpi_address_cache_insert(struct ndpi_address_cache *cache, ndpi_ip_addr_t ip_addr, char *hostname,
 				 u_int32_t epoch_now, u_int32_t ttl);
+
+  /**
+   * Dump an address cache to a file
+   *
+   * @return true on success, false otherwise
+   */
   bool ndpi_address_cache_dump(struct ndpi_address_cache *cache, char *path, u_int32_t epoch_now);
+
+  /**
+   * Restore an address cache from a file previously created
+   * with ndpi_address_cache_dump()
+   *
+   * @return the number of restored entries
+   */
   u_int32_t ndpi_address_cache_restore(struct ndpi_address_cache *cache, char *path, u_int32_t epoch_now);
+
+  /**
+   * Same as ndpi_address_cache_restore() but reading from an open file
+   *
+   * @return the number of restored entries
+   */
   u_int32_t ndpi_address_cache_restore_file(struct ndpi_address_cache *cache, FILE *fd, u_int32_t epoch_now);
 
 
+  /**
+   * Same as ndpi_address_cache_insert() but using the address cache
+   * of the detection module
+   */
   bool ndpi_cache_address(struct ndpi_detection_module_struct *ndpi_struct,
 			ndpi_ip_addr_t ip_addr, char *hostname,
 			  u_int32_t epoch_now, u_int32_t ttl);
+
+  /**
+   * Same as ndpi_address_cache_find() but using the address cache
+   * of the detection module
+   */
+  /**
+   * Same as ndpi_address_cache_find() but using the address cache
+   * of the detection module
+   */
   struct ndpi_address_cache_item* ndpi_cache_address_find(struct ndpi_detection_module_struct *ndpi_struct, ndpi_ip_addr_t ip_addr);
+
+  /**
+   * Same as ndpi_address_cache_dump() but using the address cache
+   * of the detection module
+   */
   bool ndpi_cache_address_dump(struct ndpi_detection_module_struct *ndpi_struct, char *path, u_int32_t epoch_now);
+
+  /**
+   * Same as ndpi_address_cache_restore() but using the address cache
+   * of the detection module
+   */
   u_int32_t ndpi_cache_address_restore(struct ndpi_detection_module_struct *ndpi_struct, char *path, u_int32_t epoch_now);
+
+  /**
+   * Same as ndpi_address_cache_flush_expired() but using the address cache
+   * of the detection module
+   */
   u_int32_t ndpi_cache_address_flush_expired(struct ndpi_detection_module_struct *ndpi_struct, u_int32_t epoch_now);
 
   /* Scaffolding code for triggering risk NDPI_UNRESOLVED_HOSTNAME */
   bool ndpi_cache_hostname_ip(struct ndpi_detection_module_struct *ndpi_struct,
 			      ndpi_ip_addr_t *ip_addr, char *hostname);
+  /**
+   * Look for an hostname/IP pair in the DNS hostname cache
+   *
+   * @return true if the pair was found, false otherwise
+   */
   bool ndpi_cache_find_hostname_ip(struct ndpi_detection_module_struct *ndpi_struct,
 				   ndpi_ip_addr_t *ip_addr, char *hostname);
+
+  /**
+   * Swap the active and shadow hostname/IP caches (the shadow cache
+   * is discarded and a fresh one is allocated)
+   */
   void ndpi_cache_hostname_ip_swap(struct ndpi_detection_module_struct *ndpi_struct);
+
+  /**
+   * Enable the hostname/DNS consistency check (it triggers the
+   * NDPI_UNRESOLVED_HOSTNAME risk when the check fails)
+   */
   void ndpi_cache_enable(struct ndpi_detection_module_struct *ndpi_struct);
 
+  /**
+   * Return the platform nDPI has been built for
+   * (e.g. "Linux", "Windows", "macOS", "iOS", "Android", "FreeBSD"...)
+   * or "Unknown" for unsupported platforms
+   */
   const char* ndpi_platform_str();
   
   /* Protocol normalization functions */
@@ -2715,6 +4413,9 @@ extern "C" {
 
   /* ******************************* */
 
+  /**
+   * Return the name of an LRU cache type
+   */
   const char *ndpi_lru_cache_idx_to_name(lru_cache_type idx);
 
   /**
@@ -2785,31 +4486,117 @@ extern "C" {
   int ndpi_memcasecmp(const void *s1, const void *s2, size_t n);
 
 
+  /**
+   * Allocate a bitmask of max_bits bits
+   *
+   * @return  0 in case of success, -1 otherwise
+   */
   int ndpi_bitmask_alloc(struct ndpi_bitmask *b, u_int16_t max_bits);
+
+  /**
+   * Free a bitmask allocated with ndpi_bitmask_alloc()
+   */
   void ndpi_bitmask_free(struct ndpi_bitmask *b);
+
+  /**
+   * Set a bit of the bitmask
+   */
   void ndpi_bitmask_set(struct ndpi_bitmask *b, u_int16_t bit);
+
+  /**
+   * Clear a bit of the bitmask
+   */
   void ndpi_bitmask_clear(struct ndpi_bitmask *b, u_int16_t bit);
+
+  /**
+   * Check whether a bit is set in the bitmask
+   *
+   * @return  1 if the bit is set, 0 otherwise
+   */
   int ndpi_bitmask_is_set(const struct ndpi_bitmask *b, u_int16_t bit);
+
+  /**
+   * Set all the bits of the bitmask
+   */
   void ndpi_bitmask_set_all(struct ndpi_bitmask *b);
+
+  /**
+   * Clear all the bits of the bitmask
+   */
   void ndpi_bitmask_reset(struct ndpi_bitmask *b);
 
+  /**
+   * Check whether a host is a numeric IP address (IPv4 or IPv6)
+   *
+   * @return true if host is a numeric IP address, false otherwise
+   */
   bool ndpi_check_is_numeric_ip(char *host);
+
+  /**
+   * Return the master protocol of a flow (the app protocol is used
+   * as fallback when the master protocol is unknown)
+   */
   u_int16_t ndpi_get_master_proto(struct ndpi_detection_module_struct *ndpi_struct,
 				  struct ndpi_flow_struct *flow);
 
   /* *********************** */
 
+  /**
+   * Initialize a ranking that keeps the history of the last num_epochs epochs
+   *
+   * @par    max_num_items = the maximum number of items per epoch
+   * @par    num_epochs    = the number of epochs to keep
+   */
   void ndpi_init_ranking(ndpi_ranking *rank, u_int16_t max_num_items, u_int16_t num_epochs);
+
+  /**
+   * Terminate a ranking initialized with ndpi_init_ranking()
+   */
   void ndpi_term_ranking(ndpi_ranking *rank);
+
+  /**
+   * Save a ranking on disk
+   *
+   * @return true on success, false otherwise
+   */
   bool ndpi_serialize_ranking(ndpi_ranking *rank, const char *path);
+
+  /**
+   * Restore a ranking previously saved with ndpi_serialize_ranking()
+   *
+   * @return true on success, false otherwise
+   */
   bool ndpi_deserialize_ranking(ndpi_ranking *rank, const char *path);
+
+  /**
+   * Print a ranking on stdout (debug)
+   */
   void ndpi_print_ranking(ndpi_ranking *rank);
+
+  /**
+   * Add a new epoch of ranking entries and compute the changes
+   * with respect to the previous epoch
+   *
+   * @par    epoch               = the epoch identifier
+   * @par    entries             = the new ranking entries
+   * @par    num_epoch_entries   = the number of new entries
+   * @par    curr_ranking        = the current ranking changes [out]
+   * @par    prev_ranking        = the previous ranking changes [out]
+   * @par    prev_ranking_epoch  = the epoch of the previous ranking [out]
+   * @return the number of changed entries
+   */
   u_int16_t ndpi_ranking_add_epoch(ndpi_ranking *rank, u_int32_t epoch,
 				   ndpi_ranking_epoch_entry *entries,
 				   u_int16_t num_epoch_entries,
 				   ndpi_ranking_change *curr_ranking,/* Out */
 				   ndpi_ranking_change *prev_ranking /* Out */,
 				   u_int32_t *prev_ranking_epoch /* Out */);
+
+  /**
+   * Compare two lists of TLS blocks (same length) and return a
+   * distance value: 0 if the lists are identical, the higher the
+   * value the more the lists differ (999999. if incompatible)
+   */
   float ndpi_tls_blocks_len_compare(struct ndpi_tls_block *a,
 				    struct ndpi_tls_block *b,
 				    u_int8_t num_tls_blocks);
