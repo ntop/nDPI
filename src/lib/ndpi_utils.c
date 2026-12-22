@@ -6527,3 +6527,38 @@ int ndpi_hkdf_expand_label(int hashalgo, uint8_t *secret, uint32_t secret_len,
 
   return 1;
 }
+
+/* ****************************************** */
+
+const char* ndpi_platform_str() {
+#ifdef _WIN32
+return("Windows");
+#endif
+
+#ifdef __APPLE__
+return("macOS");
+#endif
+
+#ifdef __ANDROID__
+return("Android");
+#endif
+
+#ifdef __linux__
+return("Linux");
+#endif
+
+#ifdef __FreeBSD__
+return("FreeBSD");
+#endif
+
+#ifdef __NetBSD__
+return("NetBSD");
+#endif
+
+#ifdef __OpenBSD__
+return("OpenBSD");
+#else
+return("unknown");
+#endif
+}
+ 

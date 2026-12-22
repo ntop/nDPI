@@ -2692,6 +2692,8 @@ extern "C" {
   void ndpi_cache_hostname_ip_swap(struct ndpi_detection_module_struct *ndpi_struct);
   void ndpi_cache_enable(struct ndpi_detection_module_struct *ndpi_struct);
 
+  const char* ndpi_platform_str();
+  
   /* Protocol normalization functions */
   /**
    * Checks if the specified protocol identifier can be placed only on the master_protocol field of ndpi_master_app_protocol

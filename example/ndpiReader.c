@@ -922,7 +922,7 @@ flowGetBDMeanandVariance(struct ndpi_flow_info* flow) {
  * @brief Print help instructions
  */
 static void help(u_int long_help) {
-  printf("Welcome to nDPI %s\n\n", ndpi_revision());
+  printf("Welcome to nDPI %s [%s]\n\n", ndpi_revision(), ndpi_platform_str());
 
   printf("ndpiReader "
 #ifndef USE_DPDK
