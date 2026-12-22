@@ -287,7 +287,8 @@ static void ssh_process_kexinit(struct ndpi_detection_module_struct *ndpi_struct
   const char *algorithms, *client_list, *server_list, *negotiated;
   size_t client_list_len, server_list_len, method_len;
   char **current_list, **peer_list;
-  char method[128], risk_info[128];
+  char method[128];
+  char risk_info[sizeof("SSH negotiated non-PQ KEX: ") + sizeof(method)];
 
   if(packet->payload_packet_len < kex_list_offset + sizeof(u_int32_t))
     return;
