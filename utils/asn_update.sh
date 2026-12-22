@@ -32,7 +32,7 @@ function create_list() {
 	done
 
 	#TODO: ipv6 addresses
-	if [ ! -z "$3" ];  then
+	if [[ ! -z "$3" ]];  then
 	    # Split comma separated list of additional networks to add
 	    echo "$3" | tr "," "\n" >> $LIST
 	fi
@@ -220,7 +220,7 @@ DEST=../src/lib/inc_generated/ndpi_asn_anthropic.c.inc
 create_list NDPI_PROTOCOL_ANTHROPIC $DEST "" "AS399358"
 echo "(3) Anthropic IPs are available in $DEST"
 
-if [ ${TOTAL_ASN} -eq 0 ] || [ ${TOTAL_ASN} -eq ${FAILED_ASN} ]; then
+if [[ ${TOTAL_ASN} -eq 0 ]] || [[ ${TOTAL_ASN} -eq ${FAILED_ASN} ]]; then
 	printf '%s: %s\n' "${0}" "All download(s) failed, ./get_routes_by_asn.sh broken?"
 	exit 1
 else

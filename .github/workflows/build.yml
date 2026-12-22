@@ -36,8 +36,8 @@ jobs:
           sudo make install
       - name: Generate Python bindings
         run: |
-          pip install --upgrade pip setuptools
-          pip install -r python/requirements.txt
+          pip install --only-binary :all: --upgrade pip setuptools
+          pip install --only-binary :all: -r python/requirements.txt
           cd python
           python setup.py install
           cd ..
@@ -212,7 +212,7 @@ jobs:
         with:
           fetch-depth: 0  # Shallow clones should be disabled for a better relevancy of analysis
       - name: Install Windows msys2 prerequisites
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e
         with:
           msystem: UCRT64
           update: true

@@ -25,14 +25,14 @@ ORIGIN_AZURE="https://learn.microsoft.com/en-us/azure/security/fundamentals/azur
 
 echo "(1) Downloading file... ${ORIGIN}"
 http_response=$(curl --proto '=https' --proto-redir '=https' -L -s -o $TMP -w "%{http_code}" ${ORIGIN})
-if [ $http_response != "200" ]; then
+if [[ $http_response != "200" ]]; then
     echo "Error $http_response: you probably need to update the list url!"
     exit 1
 fi
 
 echo "(1) Downloading file... ${ORIGIN_AZURE}"
 http_response=$(curl --proto '=https' --proto-redir '=https' -L -s -o $TMP_AZURE -w "%{http_code}" ${ORIGIN_AZURE})
-if [ $http_response != "200" ]; then
+if [[ $http_response != "200" ]]; then
     echo "Error $http_response: you probably need to update the list url!"
     exit 1
 fi

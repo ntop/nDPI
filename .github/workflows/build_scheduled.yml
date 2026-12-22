@@ -58,8 +58,8 @@ jobs:
           ./autogen.sh && ./configure --with-only-libndpi --enable-option-checking=fatal --enable-debug-build
       - name: Generate Documentation
         run: |
-          pip install --upgrade pip
-          pip install -r doc/requirements.txt
+          pip install --only-binary :all: --upgrade pip
+          pip install --only-binary :all: -r doc/requirements.txt
           make doc
           mkdir -vp doc/_build/ndpi-documentation-upload/ndpi-documentation
           mv -v doc/_build/html doc/_build/ndpi-documentation-upload/ndpi-documentation/html
@@ -84,7 +84,7 @@ jobs:
           sudo apt-get install libunwind-dev
           sudo apt-get install autoconf automake libtool pkg-config gettext flex bison libpcap-dev parallel
           sudo apt-get install libgoogle-perftools-dev graphviz
-          go install github.com/google/pprof@latest
+          go install github.com/google/pprof@ca7c90aa472b60b06ab8fda5701b7e75a3a963bd
           sudo ln -s ${HOME}/go/bin/pprof /usr/bin/pprof
           pprof -h
       - name: Configure nDPI library
@@ -252,7 +252,7 @@ jobs:
         with:
           fetch-depth: 0  # Shallow clones should be disabled for a better relevancy of analysis
       - name: Install Windows msys2 prerequisites
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e
         with:
           msystem: UCRT64
           update: true
@@ -377,7 +377,7 @@ jobs:
           sudo apt-get install systemtap-sdt-dev bpftrace pahole llvm
       - name: Download latest bpftrace
         run: |
-          curl -L -O https://github.com/bpftrace/bpftrace/releases/download/v0.24.2/bpftrace
+          curl --proto "=https" --tlsv1.3 -L -O https://github.com/bpftrace/bpftrace/releases/download/v0.24.2/bpftrace
           chmod +x bpftrace
       - name: Configure nDPI with USDT
         run: |
