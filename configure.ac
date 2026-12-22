@@ -301,8 +301,10 @@ AS_IF([test "x${NDPI_API_VERSION}" = "x"],[
 ])
 echo "Setting API version to ${NDPI_API_VERSION}"
 
-dnl> Enterprise build
+dnl> Enterprise build. NDPI_ENTERPRISE is defined in ndpi_define.h (not in
+dnl> ndpi_config.h), because the applications must see it, too
 ENTERPRISE_DIR=
+NDPI_ENTERPRISE_DEFINE="/* #undef NDPI_ENTERPRISE */"
 AC_ARG_WITH(enterprise,
   AS_HELP_STRING([--with-enterprise@<:@=DIR@:>@],
                  [Build the enterprise version, using the private sources in DIR (default: ../ndpi-pro/nDPI-enterprise)]))
@@ -312,15 +314,21 @@ AS_IF([test "x${with_enterprise}" != "x" && test "x${with_enterprise}" != "xno"]
         [ENTERPRISE_DIR="${with_enterprise}"])
   AS_IF([test ! -d "${ENTERPRISE_DIR}/src/lib"],
         [AC_MSG_ERROR([enterprise sources not found: missing ${ENTERPRISE_DIR}/src/lib])])
+  AS_IF([test ! -f "${ENTERPRISE_DIR}/src/include/ndpi_enterprise_api.h"],
+        [AC_MSG_ERROR([enterprise sources not found: missing ${ENTERPRISE_DIR}/src/include/ndpi_enterprise_api.h])])
   dnl> Absolute path: needed by out-of-tree builds
   ENTERPRISE_DIR=`cd "${ENTERPRISE_DIR}" && pwd`
   ENTERPRISE_TAG=`cd "${ENTERPRISE_DIR}" && git log -1 --abbrev=7 --format=%h 2>/dev/null`
   AS_IF([test "x${ENTERPRISE_TAG}" = "x"], [ENTERPRISE_TAG="nogit"])
   GIT_RELEASE="${GIT_RELEASE}-enterprise-${ENTERPRISE_TAG}"
-  AC_DEFINE(NDPI_ENTERPRISE, 1, [Enterprise build])
+  NDPI_ENTERPRISE_DEFINE="#define NDPI_ENTERPRISE 1"
   AC_MSG_RESULT([Enterprise build, using ${ENTERPRISE_DIR}])
 ])
 AC_SUBST(ENTERPRISE_DIR)
+AC_SUBST(NDPI_ENTERPRISE_DEFINE)
+dnl> Copies of the enterprise public headers (see src/lib/Makefile.in): the next
+dnl> build creates them again, if needed
+rm -rf src/include/enterprise
 
 AC_DEFINE_UNQUOTED(NDPI_GIT_RELEASE, "${GIT_RELEASE}", [GIT Release])
 AC_DEFINE_UNQUOTED(NDPI_GIT_DATE, "${GIT_DATE}", [Last GIT change])

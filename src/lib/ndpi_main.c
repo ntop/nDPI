@@ -12839,6 +12839,16 @@ char *ndpi_revision() {
 
 /* ****************************************************** */
 
+int ndpi_is_enterprise_build(void) {
+#ifdef NDPI_ENTERPRISE
+  return(1);
+#else
+  return(0);
+#endif
+}
+
+/* ****************************************************** */
+
 u_int16_t ndpi_get_api_version() {
   return(NDPI_API_VERSION);
 }
