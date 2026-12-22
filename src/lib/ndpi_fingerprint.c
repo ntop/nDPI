@@ -385,8 +385,7 @@ char* ndpi_compute_ndpi_flow_fingerprint(struct ndpi_detection_module_struct *nd
 #define TLSF_G_GROUPS   0x04
 #define TLSF_G_SIGALGS  0x08
 #define TLSF_G_VERSIONS 0x10
-#define TLSF_SEP        0x0000 /* between two lists of one hash input */
-#define TLSF_BUF_LEN    (3 * 2 * MAX_NUM_JA + 8) /* Worst case: 3 lists of MAX_NUM_JA u16s, 2 separators and g; server <= 518 */
+#define TLSF_BUF_LEN    (3 * 2 * MAX_NUM_JA + 8) /* Worst case: 3 lists of MAX_NUM_JA u16s and g; server <= 518 */
 #define TLSF_N_BLOCKS   8
 
 /* Extension class (registry v9, TLSF/TLSF-C.md Appendix B): excluded, app, or lib (default) */
@@ -476,16 +475,13 @@ void ndpi_compute_tlsf_client(const ndpi_tls_client_info *c, char *out, u_int ou
 
   /* Sorted lib extension types, groups, signature algorithms, GREASE flags */
   n = 0, tlsf_put_types(b, &n, c->tls_extension, c->num_tls_extensions, TLSF_LIB);
-  tlsf_put16(b, &n, TLSF_SEP);
   tlsf_put_list(b, &n, c->supported_group, c->num_supported_groups);
-  tlsf_put16(b, &n, TLSF_SEP);
   tlsf_put_list(b, &n, c->signature_algorithm, c->num_signature_algorithms);
   b[n++] = g;
   lib = tlsf_hash(b, n);
 
   n = 0;
   tlsf_put_list(b, &n, c->cipher, c->num_ciphers);
-  tlsf_put16(b, &n, TLSF_SEP);
   tlsf_put_list(b, &n, c->supported_version, c->num_supported_versions);
   policy = tlsf_hash(b, n);
 
