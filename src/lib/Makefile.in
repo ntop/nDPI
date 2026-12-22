@@ -73,7 +73,7 @@ ENT_BAD_H := $(strip $(foreach f,$(wildcard $(ENT_SRCDIR)/*.h),$(if $(wildcard $
 ifneq ($(ENT_BAD_H),)
 $(error Enterprise headers with the same name of a public file: $(ENT_BAD_H))
 endif
-AM_CFLAGS += -I$(ENT_SRCDIR)
+AM_CFLAGS += -I$(ENT_INCDIR)
 SRC_SUBDIRS := . protocols
 ENT_SOURCES := $(strip $(foreach d,$(SRC_SUBDIRS),$(wildcard $(ENT_SRCDIR)/$(d)/*.c)))
 # Paths relative to src/lib
