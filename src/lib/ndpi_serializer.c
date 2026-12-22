@@ -260,6 +260,10 @@ overflow:
 
 /* ********************************** */
 
+static void ndpi_deserialize_load_item(ndpi_private_deserializer *deserializer);
+
+/* ********************************** */
+
 void ndpi_reset_serializer(ndpi_serializer *_serializer) {
   ndpi_private_serializer *serializer = (ndpi_private_serializer*)_serializer;
 
@@ -298,6 +302,9 @@ void ndpi_reset_serializer(ndpi_serializer *_serializer) {
 
     serializer->status.buffer.size_used = 2 * sizeof(u_int8_t);
   }
+
+  if(serializer->item.is_deserializer) /* rewind */
+    ndpi_deserialize_load_item(serializer);
 }
 
 /* ********************************** */
@@ -2707,6 +2714,7 @@ int ndpi_init_deserializer_buf(ndpi_deserializer *_deserializer,
   deserializer->buffer.size = serialized_buffer_len;
   deserializer->fmt         = deserializer->buffer.data[1];
   ndpi_reset_serializer(_deserializer);
+  ndpi_deserialize_load_item(deserializer);
 
   return(0);
 }
@@ -2727,70 +2735,6 @@ int ndpi_init_deserializer(ndpi_deserializer *deserializer,
 ndpi_serialization_format ndpi_deserialize_get_format(ndpi_deserializer *_deserializer) {
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
   return(deserializer->fmt);
-}
-
-/* ********************************** */
-
-static inline ndpi_serialization_type ndpi_deserialize_get_key_subtype(ndpi_private_deserializer *deserializer) {
-  u_int8_t type;
-
-  if(deserializer->status.buffer.size_used >= deserializer->buffer.size)
-    return(ndpi_serialization_unknown);
-
-  type = deserializer->buffer.data[deserializer->status.buffer.size_used];
-
-  return((ndpi_serialization_type) (type >> 4));
-}
-
-/* ********************************** */
-
-static inline ndpi_serialization_type ndpi_deserialize_get_value_subtype(ndpi_private_deserializer *deserializer) {
-  u_int8_t type;
-
-  if(deserializer->status.buffer.size_used >= deserializer->buffer.size)
-    return(ndpi_serialization_unknown);
-
-  type = deserializer->buffer.data[deserializer->status.buffer.size_used];
-
-  return(ndpi_serialization_type) (type & 0xf);
-}
-
-/* ********************************** */
-
-ndpi_serialization_type ndpi_deserialize_get_item_type(ndpi_deserializer *_deserializer, ndpi_serialization_type *key_type) {
-  ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
-  ndpi_serialization_type kt, et;
-
-  /* Note: 32/64 bit types are automatically encoded/decoded as 8/16 bit */
-
-  kt = ndpi_deserialize_get_key_subtype(deserializer);
-
-  switch(kt) {
-  case ndpi_serialization_uint8:
-  case ndpi_serialization_uint16:
-    kt = ndpi_serialization_uint32;
-    break;
-  default:
-    break;
-  }
-
-  et = ndpi_deserialize_get_value_subtype(deserializer);
-
-  switch(et) {
-  case ndpi_serialization_uint8:
-  case ndpi_serialization_uint16:
-    et = ndpi_serialization_uint32;
-    break;
-  case ndpi_serialization_int8:
-  case ndpi_serialization_int16:
-    et = ndpi_serialization_int32;
-    break;
-  default:
-    break;
-  }
-
-  *key_type = kt;
-  return(et);
 }
 
 /* ********************************** */
@@ -2871,34 +2815,86 @@ static inline int ndpi_deserialize_get_single_size(ndpi_private_deserializer *de
 
 /* ********************************** */
 
+/* Decode the item under the cursor: all the deserializer calls reuse the result,
+   so this has to be called every time the cursor moves */
+static void ndpi_deserialize_load_item(ndpi_private_deserializer *deserializer) {
+  ndpi_private_deserializer_item *item = &deserializer->item;
+  u_int32_t offset = deserializer->status.buffer.size_used;
+  u_int8_t type;
+
+  /* A type byte of 0 means ndpi_serialization_unknown for both key and value */
+  type = (offset < deserializer->buffer.size) ? deserializer->buffer.data[offset] : 0;
+
+  item->key_type   = type >> 4;
+  item->value_type = type & 0xf;
+  item->key_size   = ndpi_deserialize_get_single_size(deserializer, (ndpi_serialization_type)item->key_type,
+						      offset + sizeof(u_int8_t) /* type */);
+  item->value_size = (item->key_size < 0) ? -2 :
+    ndpi_deserialize_get_single_size(deserializer, (ndpi_serialization_type)item->value_type,
+				     offset + sizeof(u_int8_t) + item->key_size);
+  item->is_deserializer = 1;
+}
+
+/* ********************************** */
+
+ndpi_serialization_type ndpi_deserialize_get_item_type(ndpi_deserializer *_deserializer, ndpi_serialization_type *key_type) {
+  ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
+  const ndpi_private_deserializer_item *item = &deserializer->item;
+  ndpi_serialization_type kt, et;
+
+  /* Note: 32/64 bit types are automatically encoded/decoded as 8/16 bit */
+
+  kt = (ndpi_serialization_type)item->key_type;
+
+  switch(kt) {
+  case ndpi_serialization_uint8:
+  case ndpi_serialization_uint16:
+    kt = ndpi_serialization_uint32;
+    break;
+  default:
+    break;
+  }
+
+  et = (ndpi_serialization_type)item->value_type;
+
+  switch(et) {
+  case ndpi_serialization_uint8:
+  case ndpi_serialization_uint16:
+    et = ndpi_serialization_uint32;
+    break;
+  case ndpi_serialization_int8:
+  case ndpi_serialization_int16:
+    et = ndpi_serialization_int32;
+    break;
+  default:
+    break;
+  }
+
+  *key_type = kt;
+  return(et);
+}
+
+/* ********************************** */
+
 /* Move the current offset (status.buffer.size_used) to point
  * to the next element */
 int ndpi_deserialize_next(ndpi_deserializer *_deserializer) {
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer *) _deserializer;
+  const ndpi_private_deserializer_item *item;
   u_int32_t buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
-  ndpi_serialization_type kt, et;
   u_int32_t expected;
-  int size;
 
   expected = sizeof(u_int8_t) /* type */;
 
   if(buff_diff < expected) return(-2);
 
-  kt = ndpi_deserialize_get_key_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, kt, deserializer->status.buffer.size_used + expected);
+  item = &deserializer->item;
+  if(item->value_size < 0) return(-2); /* also set on invalid key */
 
-  if(size < 0) return(-2);
-
-  expected += size;
-
-  et = ndpi_deserialize_get_value_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, et, deserializer->status.buffer.size_used + expected);
-
-  if(size < 0) return(-2);
-
-  expected += size;
+  expected += item->key_size + item->value_size;
 
   deserializer->status.buffer.size_used += expected;
+  ndpi_deserialize_load_item(deserializer);
 
   return(0);
 }
@@ -2908,20 +2904,20 @@ int ndpi_deserialize_next(ndpi_deserializer *_deserializer) {
 int ndpi_deserialize_key_uint32(ndpi_deserializer *_deserializer,
 				u_int32_t *key) {
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
+  const ndpi_private_deserializer_item *item;
   u_int32_t offset, buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   ndpi_serialization_type kt;
   u_int32_t expected;
   u_int16_t v16;
   u_int8_t v8;
-  int size;
 
   expected = sizeof(u_int8_t) /* type */;
   if(buff_diff < expected) return(-2);
 
-  kt = ndpi_deserialize_get_key_subtype(deserializer);
+  item = &deserializer->item;
+  if(item->key_size < 0) return(-2);
 
-  size = ndpi_deserialize_get_single_size(deserializer, kt, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
+  kt = (ndpi_serialization_type)item->key_type;
 
   offset = deserializer->status.buffer.size_used + expected;
 
@@ -2951,20 +2947,20 @@ int ndpi_deserialize_key_uint32(ndpi_deserializer *_deserializer,
 int ndpi_deserialize_key_string(ndpi_deserializer *_deserializer,
 				ndpi_string *key) {
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
+  const ndpi_private_deserializer_item *item;
   ndpi_serialization_type kt;
   u_int32_t buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   u_int32_t expected;
-  int size;
 
   expected = sizeof(u_int8_t) /* type */;
   key->str = NULL;
   key->str_len = 0;
   if(buff_diff < expected) return(-2);
 
-  kt = ndpi_deserialize_get_key_subtype(deserializer);
+  item = &deserializer->item;
+  if(item->key_size < 0) return(-2);
 
-  size = ndpi_deserialize_get_single_size(deserializer, kt, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
+  kt = (ndpi_serialization_type)item->key_type;
 
   if(kt != ndpi_serialization_string) /* Only a string key has a string body to read */
     return(-1);
@@ -2979,26 +2975,22 @@ int ndpi_deserialize_key_string(ndpi_deserializer *_deserializer,
 int ndpi_deserialize_value_uint32(ndpi_deserializer *_deserializer,
 				  u_int32_t *value) {
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
-  ndpi_serialization_type kt, et;
+  const ndpi_private_deserializer_item *item;
+  ndpi_serialization_type et;
   u_int32_t offset, buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   u_int16_t v16;
   u_int8_t v8;
   u_int32_t expected;
-  int size;
 
   expected = sizeof(u_int8_t) /* type */;
   *value = 0;
   if(buff_diff < expected) return(-2);
 
-  kt = ndpi_deserialize_get_key_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, kt, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
+  item = &deserializer->item;
+  if(item->value_size < 0) return(-2); /* also set on invalid key */
 
-  expected += size;
-
-  et = ndpi_deserialize_get_value_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, et, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
+  expected += item->key_size;
+  et = (ndpi_serialization_type)item->value_type;
 
   offset = deserializer->status.buffer.size_used + expected;
 
@@ -3026,25 +3018,21 @@ int ndpi_deserialize_value_uint32(ndpi_deserializer *_deserializer,
 int ndpi_deserialize_value_uint64(ndpi_deserializer *_deserializer,
 				  u_int64_t *value) {
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
-  ndpi_serialization_type kt, et;
+  const ndpi_private_deserializer_item *item;
+  ndpi_serialization_type et;
   u_int32_t buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   u_int32_t v32;
   u_int32_t expected;
-  int size;
   int rc;
 
   expected = sizeof(u_int8_t) /* type */;
   if(buff_diff < expected) return(-2);
 
-  kt = ndpi_deserialize_get_key_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, kt, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
+  item = &deserializer->item;
+  if(item->value_size < 0) return(-2); /* also set on invalid key */
 
-  expected += size;
-
-  et = ndpi_deserialize_get_value_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, et, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
+  expected += item->key_size;
+  et = (ndpi_serialization_type)item->value_type;
 
   if(et != ndpi_serialization_uint64) {
     /* Try with smaller uint types */
@@ -3063,26 +3051,22 @@ int ndpi_deserialize_value_uint64(ndpi_deserializer *_deserializer,
 int ndpi_deserialize_value_int32(ndpi_deserializer *_deserializer,
 				 int32_t *value) {
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
-  ndpi_serialization_type kt, et;
+  const ndpi_private_deserializer_item *item;
+  ndpi_serialization_type et;
   u_int32_t offset, buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   int16_t v16;
   int8_t v8;
   u_int32_t expected;
-  int size;
 
   expected = sizeof(u_int8_t) /* type */;
   *value = 0;
   if(buff_diff < expected) return(-2);
 
-  kt = ndpi_deserialize_get_key_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, kt, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
+  item = &deserializer->item;
+  if(item->value_size < 0) return(-2); /* also set on invalid key */
 
-  expected += size;
-
-  et = ndpi_deserialize_get_value_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, et, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
+  expected += item->key_size;
+  et = (ndpi_serialization_type)item->value_type;
 
   offset = deserializer->status.buffer.size_used + expected;
 
@@ -3110,26 +3094,22 @@ int ndpi_deserialize_value_int32(ndpi_deserializer *_deserializer,
 int ndpi_deserialize_value_int64(ndpi_deserializer *_deserializer,
 				 int64_t *value) {
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
-  ndpi_serialization_type kt, et;
+  const ndpi_private_deserializer_item *item;
+  ndpi_serialization_type et;
   u_int32_t buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   int32_t v32;
   u_int32_t expected;
-  int size;
   int rc;
 
   expected = sizeof(u_int8_t) /* type */;
   *value = 0;
   if(buff_diff < expected) return(-2);
 
-  kt = ndpi_deserialize_get_key_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, kt, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
+  item = &deserializer->item;
+  if(item->value_size < 0) return(-2); /* also set on invalid key */
 
-  expected += size;
-
-  et = ndpi_deserialize_get_value_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, et, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
+  expected += item->key_size;
+  et = (ndpi_serialization_type)item->value_type;
 
   if(et != ndpi_serialization_int64) {
     /* Try with smaller int types */
@@ -3148,24 +3128,20 @@ int ndpi_deserialize_value_int64(ndpi_deserializer *_deserializer,
 int ndpi_deserialize_value_float(ndpi_deserializer *_deserializer,
 				 float *value) {
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
-  ndpi_serialization_type kt, et;
+  const ndpi_private_deserializer_item *item;
+  ndpi_serialization_type et;
   u_int32_t buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   u_int32_t expected;
-  int size;
 
   expected = sizeof(u_int8_t) /* type */;
   *value = 0;
   if(buff_diff < expected) return(-2);
 
-  kt = ndpi_deserialize_get_key_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, kt, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
+  item = &deserializer->item;
+  if(item->value_size < 0) return(-2); /* also set on invalid key */
 
-  expected += size;
-
-  et = ndpi_deserialize_get_value_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, et, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
+  expected += item->key_size;
+  et = (ndpi_serialization_type)item->value_type;
 
   if(et != ndpi_serialization_float)
     return(-1);
@@ -3180,24 +3156,20 @@ int ndpi_deserialize_value_float(ndpi_deserializer *_deserializer,
 int ndpi_deserialize_value_double(ndpi_deserializer *_deserializer,
                  double *value) {
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
-  ndpi_serialization_type kt, et;
+  const ndpi_private_deserializer_item *item;
+  ndpi_serialization_type et;
   u_int32_t buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   u_int32_t expected;
-  int size;
 
   expected = sizeof(u_int8_t) /* type */;
   *value = 0;
   if(buff_diff < expected) return(-2);
 
-  kt = ndpi_deserialize_get_key_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, kt, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
+  item = &deserializer->item;
+  if(item->value_size < 0) return(-2); /* also set on invalid key */
 
-  expected += size;
-
-  et = ndpi_deserialize_get_value_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, et, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
+  expected += item->key_size;
+  et = (ndpi_serialization_type)item->value_type;
 
   if(et != ndpi_serialization_double)
     return(-1);
@@ -3213,27 +3185,21 @@ int ndpi_deserialize_value_double(ndpi_deserializer *_deserializer,
 int ndpi_deserialize_value_string(ndpi_deserializer *_deserializer,
 				  ndpi_string *value) {
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer*)_deserializer;
-  ndpi_serialization_type kt, et;
+  const ndpi_private_deserializer_item *item;
+  ndpi_serialization_type et;
   u_int32_t buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   u_int32_t expected;
-  int size;
 
   expected = sizeof(u_int8_t) /* type */;
   value->str = NULL;
   value->str_len = 0;
   if(buff_diff < expected) return(-2);
 
-  kt = ndpi_deserialize_get_key_subtype(deserializer);
+  item = &deserializer->item;
+  if(item->value_size < 0) return(-2); /* also set on invalid key */
 
-  size = ndpi_deserialize_get_single_size(deserializer, kt, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
-
-  expected += size;
-
-  et = ndpi_deserialize_get_value_subtype(deserializer);
-
-  size = ndpi_deserialize_get_single_size(deserializer, et, deserializer->status.buffer.size_used + expected);
-  if(size < 0) return(-2);
+  expected += item->key_size;
+  et = (ndpi_serialization_type)item->value_type;
 
   if(et != ndpi_serialization_string)
     return(-1);
@@ -3248,12 +3214,11 @@ int ndpi_deserialize_value_string(ndpi_deserializer *_deserializer,
 /* Clone (with memcpy) the current item in deserializer to serializer (TLV only) */
 int ndpi_deserialize_clone_item(ndpi_deserializer *_deserializer, ndpi_serializer *_serializer) {
   ndpi_private_deserializer *deserializer = (ndpi_private_deserializer *) _deserializer;
+  const ndpi_private_deserializer_item *item;
   ndpi_private_serializer *serializer = (ndpi_private_serializer*)_serializer;
   u_int32_t src_buff_diff = deserializer->buffer.size - deserializer->status.buffer.size_used;
   u_int32_t dst_buff_diff = serializer->buffer.size - serializer->status.buffer.size_used;
-  ndpi_serialization_type kt, et;
   u_int32_t expected;
-  int size;
 
   if(serializer->fmt != ndpi_serialization_format_tlv)
     return(-3);
@@ -3262,19 +3227,10 @@ int ndpi_deserialize_clone_item(ndpi_deserializer *_deserializer, ndpi_serialize
 
   if(src_buff_diff < expected) return(-2);
 
-  kt = ndpi_deserialize_get_key_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, kt, deserializer->status.buffer.size_used + expected);
+  item = &deserializer->item;
+  if(item->value_size < 0) return(-2); /* also set on invalid key */
 
-  if(size < 0) return(-2);
-
-  expected += size;
-
-  et = ndpi_deserialize_get_value_subtype(deserializer);
-  size = ndpi_deserialize_get_single_size(deserializer, et, deserializer->status.buffer.size_used + expected);
-
-  if(size < 0) return(-2);
-
-  expected += size;
+  expected += item->key_size + item->value_size;
 
   if(src_buff_diff < expected) return(-2);
 
@@ -3312,17 +3268,7 @@ int ndpi_deserialize_clone_all(ndpi_deserializer *deserializer, ndpi_serializer 
     /* Validate the whole record is present before reading it (untrusted input).
        This avoids NULL/out-of-bounds key/value reads on a truncated record, and
        guarantees ndpi_deserialize_next() can advance the cursor below (no spin). */
-    {
-      ndpi_serialization_type rkt = ndpi_deserialize_get_key_subtype(d);
-      ndpi_serialization_type ret = ndpi_deserialize_get_value_subtype(d);
-      u_int32_t off = d->status.buffer.size_used + sizeof(u_int8_t) /* type */;
-      int ksz = ndpi_deserialize_get_single_size(d, rkt, off);
-      int vsz;
-
-      if(ksz < 0) break;
-      vsz = ndpi_deserialize_get_single_size(d, ret, off + ksz);
-      if(vsz < 0) break;
-    }
+    if(d->item.value_size < 0) break;
 
     if(et == ndpi_serialization_end_of_record) {
       ndpi_serialize_end_of_record(serializer);

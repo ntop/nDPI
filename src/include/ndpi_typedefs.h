@@ -1597,6 +1597,12 @@ typedef struct {
   u_int8_t *data;
 } ndpi_private_serializer_buffer;
 
+/* Deserializer only: the current item, decoded once when the cursor reaches it */
+typedef struct {
+  int32_t key_size, value_size; /* < 0: truncated/invalid */
+  u_int8_t key_type, value_type, is_deserializer;
+} ndpi_private_deserializer_item;
+
 typedef struct {
   ndpi_private_serializer_status status;
   ndpi_private_serializer_buffer buffer;
@@ -1608,6 +1614,7 @@ typedef struct {
   u_int8_t inner_json;
   u_int8_t skip_header;
   ndpi_private_serializer_status snapshot;
+  ndpi_private_deserializer_item item;
 } ndpi_private_serializer;
 
 #define ndpi_private_deserializer ndpi_private_serializer
@@ -1620,7 +1627,7 @@ typedef struct {
  * is the alignment guarantee; the assertion below protects the storage size.
  */
 #ifdef NDPI_CFFI_PREPROCESSING
-typedef union { ndpi_private_serializer _alignment; char c[72]; } ndpi_serializer;
+typedef union { ndpi_private_serializer _alignment; char c[88]; } ndpi_serializer;
 #else
 typedef union { ndpi_private_serializer _alignment; char c[sizeof(ndpi_private_serializer)]; } ndpi_serializer;
 #endif
