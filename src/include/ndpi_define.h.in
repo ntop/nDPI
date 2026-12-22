@@ -26,6 +26,9 @@
  */
 #define NDPI_API_VERSION @NDPI_API_VERSION@
 
+/* Enterprise build (configure --with-enterprise) */
+@NDPI_ENTERPRISE_DEFINE@
+
 /*
   gcc -E -dM - < /dev/null |grep ENDIAN
 */

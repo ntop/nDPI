@@ -213,6 +213,7 @@
 /src/include/ndpi_config.h
 /src/include/ndpi_config.h.in
 /src/include/ndpi_define.h
+/src/include/enterprise/
 /src/lib/.deps/
 /src/lib/Makefile
 /src/lib/libndpi

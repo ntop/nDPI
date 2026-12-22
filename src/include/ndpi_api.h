@@ -1014,6 +1014,14 @@ extern "C" {
   char* ndpi_revision(void);
 
   /**
+   * Check if the library is an enterprise build (configure --with-enterprise)
+   *
+   * @return 1 if it is an enterprise build, 0 otherwise
+   *
+   */
+  int ndpi_is_enterprise_build(void);
+
+  /**
    * Set the automa for the protocol search
    *
    * @par ndpi_struct = the detection module
@@ -2836,6 +2844,11 @@ extern "C" {
 
 #ifdef __cplusplus
 }
+#endif
+
+/* Enterprise build: public definitions (i.e. the ids of the enterprise protocols) and APIs */
+#ifdef NDPI_ENTERPRISE
+#include "enterprise/ndpi_enterprise_api.h"
 #endif
 
 #endif	/* __NDPI_API_H__ */
