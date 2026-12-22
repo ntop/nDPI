@@ -5020,6 +5020,14 @@ char* ndpi_quick_decrypt(const char *encrypted_msg,
     return(NULL);
   }
 
+  if((content_len % AES_BLOCKLEN) != 0) {
+    /* Not a CBC ciphertext: AES_CBC_decrypt_buffer() rounds the length up to
+       the block size and would run past the end of decoded_string */
+    ndpi_free(decoded_string);
+    ndpi_free(content);
+    return(NULL);
+  }
+
   if(allocated_decoded_string < (content_len+1)) {
     /* Buffer size failure */
     ndpi_free(decoded_string);
