@@ -227,7 +227,7 @@ static void ndpi_search_iris(struct ndpi_detection_module_struct *ndpi_struct, s
 
     if((flow->core.s_port == ntohs(1972) || flow->core.c_port == ntohs(1972)) &&
        packet->payload_packet_len > 14U) {
-      message_length = le32toh(*(uint32_t *)packet->payload);
+      message_length = le32toh(get_u_int32_t(packet->payload, 0));
       if(message_length == (packet->payload_packet_len - 14U)) {
         /* For requests, check also msg type (not present in the responses) */
         if((flow->core.s_port == ntohs(1972) && iris_check_msg_type_or_error_code(packet)) ||

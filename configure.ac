@@ -75,13 +75,13 @@ AS_IF([test "${with_sanitizer+set}" = set -o "${with_thread_sanitizer+set}" = se
 ])
 
 AS_IF([test "${with_sanitizer+set}" = set],[
-  NDPI_CFLAGS="${NDPI_CFLAGS} -fsanitize=address -fsanitize=undefined -fsanitize=leak -fno-omit-frame-pointer"
+  NDPI_CFLAGS="${NDPI_CFLAGS} -fsanitize=address -fsanitize=undefined -fsanitize=leak -fno-sanitize-recover=all -fno-omit-frame-pointer"
   NDPI_LDFLAGS="${NDPI_LDFLAGS} -fsanitize=address -fsanitize=undefined -fsanitize=leak"
   #Sanitizers should work on any compilers that we support (or that we test on CI, at least)
   #Exception: "-fsanitize=alignment" is not supported in gcc 4.9
-  AX_CHECK_COMPILE_FLAG([-fno-sanitize=alignment], [
-    NDPI_CFLAGS="${NDPI_CFLAGS} -fno-sanitize=alignment"
-    NDPI_LDFLAGS="${NDPI_LDFLAGS} -fno-sanitize=alignment"
+  AX_CHECK_COMPILE_FLAG([-fsanitize=alignment], [
+    NDPI_CFLAGS="${NDPI_CFLAGS} -fsanitize=alignment"
+    NDPI_LDFLAGS="${NDPI_LDFLAGS} -fsanitize=alignment"
   ])
 ])
 
@@ -333,7 +333,7 @@ rm -rf src/include/enterprise
 AC_DEFINE_UNQUOTED(NDPI_GIT_RELEASE, "${GIT_RELEASE}", [GIT Release])
 AC_DEFINE_UNQUOTED(NDPI_GIT_DATE, "${GIT_DATE}", [Last GIT change])
 
-NDPI_CFLAGS="-W -Wall -Wextra -Wno-address-of-packed-member ${NDPI_CFLAGS}"
+NDPI_CFLAGS="-W -Wall -Wextra ${NDPI_CFLAGS}"
 
 dnl> MacOS brew.sh
 HOMEBREW_DIR=/opt/homebrew
