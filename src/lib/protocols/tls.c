@@ -2846,6 +2846,9 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
   printf("TLS %s() called\n", __FUNCTION__);
 #endif
 
+  if(packet->payload_packet_len < 4)
+    return(0); /* Not found */
+
   handshake_type = packet->payload[0];
   total_len = (packet->payload[1] << 16) +  (packet->payload[2] << 8) + packet->payload[3];
 
