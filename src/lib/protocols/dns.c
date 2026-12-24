@@ -352,6 +352,7 @@ static u_int8_t ndpi_grab_dns_name(struct ndpi_packet_struct *packet,
 
       if (offset + 1 >= packet->payload_packet_len) {
         hostname_is_valid = 0;
+        j = 0;
         break;
       }
 
@@ -366,16 +367,23 @@ static u_int8_t ndpi_grab_dns_name(struct ndpi_packet_struct *packet,
 
       /* Must point strictly backwards, not into the header, inside the packet,
          and we must not loop. */
-      if (pointer >= offset ||
+      if (target >= offset ||
           pointer < min_ptr ||
           target >= packet->payload_packet_len ||
           ++ptr_jumps > max_ptr_jumps) {
         hostname_is_valid = 0;
+        j = 0;
         break;
       }
 
       offset = target;
       continue;
+    }
+
+    if ((cl & 0xc0) != 0) {
+      hostname_is_valid = 0;
+      j = 0;
+      break;
     }
 
     /* Regular label: cl = label length (1..63) */
@@ -384,6 +392,7 @@ static u_int8_t ndpi_grab_dns_name(struct ndpi_packet_struct *packet,
 
       if (offset + 1 + label_len > packet->payload_packet_len) {
         hostname_is_valid = 0;
+        j = 0;
         break;
       }
 
@@ -528,7 +537,7 @@ static int process_answers(struct ndpi_detection_module_struct *ndpi_struct,
     } else
       x += data_len;
 
-    if((x+8) >= packet->payload_packet_len) {
+      if((x+10) > packet->payload_packet_len) {
       return -1;
     }
 
@@ -577,10 +586,12 @@ static int process_answers(struct ndpi_detection_module_struct *ndpi_struct,
                     MAX_CNAME_LEN, &len, ignore_checks, NULL);
               x = orig_x;
 
-              if (name_ok && len > 0 && len < MAX_CNAME_LEN - 1) {
+              if (name_ok && len > 0 && len < MAX_CNAME_LEN) {
                   dns->cnames->cname_domain_names[dns->cnames->num_cnames] = (char*)ndpi_strndup((const char*)cname, MAX_CNAME_LEN - 1);
-                  dns->cnames->cname_ttls[dns->cnames->num_cnames] = ttl;
-                  dns->cnames->num_cnames++;
+                  if (dns->cnames->cname_domain_names[dns->cnames->num_cnames] != NULL) {
+                      dns->cnames->cname_ttls[dns->cnames->num_cnames] = ttl;
+                      dns->cnames->num_cnames++;
+                  }
               }
           }
 
@@ -712,7 +723,7 @@ static int process_additionals(struct ndpi_detection_module_struct *ndpi_struct,
       } else
         x += data_len;
 
-      if((x+8) >= packet->payload_packet_len) {
+      if((x+10) > packet->payload_packet_len) {
         return -1;
       }
 
@@ -728,13 +739,13 @@ static int process_additionals(struct ndpi_detection_module_struct *ndpi_struct,
 #endif
 
       /* here x points to the response "class" field */
-      if((x+12) <= packet->payload_packet_len) {
-        x += 6;
-        data_len = get16(&x, packet->payload);
+      x += 6;
+      data_len = get16(&x, packet->payload);
 
-        if((x + data_len) <= packet->payload_packet_len)
-          x += data_len;
-      }
+      if((x + data_len) > packet->payload_packet_len)
+        return -1;
+
+      x += data_len;
     }
   }
 
@@ -783,16 +794,17 @@ static int process_additionals(struct ndpi_detection_module_struct *ndpi_struct,
 #ifdef DNS_DEBUG
         printf("[DNS] [response] rdata len: %u\n", rdata_len);
 #endif
-        if(rdata_len > 0 &&
-           x + 6 <= packet->payload_packet_len) {
+        if((x + 2 + rdata_len) > packet->payload_packet_len)
+          return -1;
+
+        if(rdata_len >= 4) {
           opt_code = ntohs(get_u_int16_t(packet->payload, x + 2));
           opt_len = ntohs(get_u_int16_t(packet->payload, x + 4));
           opt = &packet->payload[x + 6];
           /* TODO: parse the TLV list */
           if(opt_code == 0x03 &&
-             opt_len <= rdata_len + 4 &&
-             opt_len > 6 &&
-             x + 6 + opt_len <= packet->payload_packet_len) {
+             opt_len <= rdata_len - 4 &&
+             opt_len > 6) {
 #ifdef DNS_DEBUG
             printf("[DNS] NSID: [%.*s]\n", opt_len, opt);
 #endif
@@ -804,17 +816,15 @@ static int process_additionals(struct ndpi_detection_module_struct *ndpi_struct,
                      ndpi_min(opt_len - 6, (int)sizeof(dns->geolocation_iata_code) - 1));
             }
           }
-
         }
+        x += 2 + rdata_len;
       } else {
         x += 6;
+        rdata_len = get16(&x, packet->payload);
+        if((x + rdata_len) > packet->payload_packet_len)
+          return -1;
+        x += rdata_len;
       }
-
-      if((data_len = getNameLength(x, packet->payload, packet->payload_packet_len,
-                                   packet->tcp ? 2 : 0, 0)) == 0) {
-        return -1;
-      } else
-        x += data_len;
     }
   }
 
@@ -1075,6 +1085,7 @@ static int dns_tcp_process(struct ndpi_detection_module_struct *ndpi_struct,
         dns_tcp_reasm_free_dir(reasm);
         packet->payload = original_payload;
         packet->payload_packet_len = original_payload_len;
+        return -1;
       }
       reasm->msg_len = msg_len;
     } else
