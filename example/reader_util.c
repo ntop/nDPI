@@ -340,7 +340,7 @@ static void free_risk_infos(struct ndpi_flow_info *flow) {
   u_int8_t i;
 
   for(i = 0; i < flow->num_risk_infos; i++)
-    if(flow->risk_infos[i].info) ndpi_free(flow->risk_infos[i].info);
+    if(flow->risk_messages[i].message) ndpi_free(flow->risk_messages[i].message);
 
   flow->num_risk_infos = 0;
 }
@@ -349,8 +349,8 @@ static void free_risk_infos(struct ndpi_flow_info *flow) {
 
 /* Same order as ndpi_get_flow_risk_info() */
 static int risk_infos_cmp(const void *_a, const void *_b) {
-  const struct ndpi_risk_information *a = (const struct ndpi_risk_information *)_a;
-  const struct ndpi_risk_information *b = (const struct ndpi_risk_information *)_b;
+  const struct ndpi_risk_message *a = (const struct ndpi_risk_message *)_a;
+  const struct ndpi_risk_message *b = (const struct ndpi_risk_message *)_b;
 
   return(b->id - a->id);
 }
@@ -360,7 +360,7 @@ static int risk_infos_cmp(const void *_a, const void *_b) {
 /* The infos of the risks, as ndpi_get_flow_risk_info() (text): NULL if
  * none */
 char *reader_flow_risk_info(const struct ndpi_flow_info *flow, char *out, u_int out_len) {
-  struct ndpi_risk_information ordered[MAX_NUM_RISK_INFOS];
+  struct ndpi_risk_message ordered[MAX_NUM_RISK_INFOS];
   u_int8_t i, num = 0;
   u_int offset = 0;
 
@@ -368,14 +368,14 @@ char *reader_flow_risk_info(const struct ndpi_flow_info *flow, char *out, u_int 
     return(NULL);
 
   for(i = 0; i < flow->num_risk_infos; i++)
-    if(flow->risk_infos[i].info) ordered[num++] = flow->risk_infos[i];
+    if(flow->risk_messages[i].message) ordered[num++] = flow->risk_messages[i];
 
   qsort(ordered, num, sizeof(ordered[0]), risk_infos_cmp);
 
   out[0] = '\0', out_len--;
 
   for(i = 0; (i < num) && (out_len > offset); i++) {
-    int rc = snprintf(&out[offset], out_len - offset, "%s%s", (i == 0) ? "" : ";", ordered[i].info);
+    int rc = snprintf(&out[offset], out_len - offset, "%s%s", (i == 0) ? "" : ";", ordered[i].message);
 
     if(rc <= 0) break;
     offset += rc;
@@ -401,10 +401,10 @@ static void reader_flow_unset_risk(struct ndpi_flow_info *flow, ndpi_risk_enum r
   flow->risk &= ~(1ULL << r);
 
   for(i = 0, j = 0; i < flow->num_risk_infos; i++) {
-    if(flow->risk_infos[i].id == r) {
-      if(flow->risk_infos[i].info) ndpi_free(flow->risk_infos[i].info);
+    if(flow->risk_messages[i].id == r) {
+      if(flow->risk_messages[i].message) ndpi_free(flow->risk_messages[i].message);
     } else
-      flow->risk_infos[j++] = flow->risk_infos[i];
+      flow->risk_messages[j++] = flow->risk_messages[i];
   }
 
   flow->num_risk_infos = j;
@@ -1464,9 +1464,9 @@ void process_ndpi_collected_info(struct ndpi_workflow * workflow, struct ndpi_fl
 
   free_risk_infos(flow);
   for(i = 0; (i < flow->ndpi_flow->core.num_risk_infos) && (i < MAX_NUM_RISK_INFOS); i++) {
-    flow->risk_infos[flow->num_risk_infos].id = flow->ndpi_flow->core.risk_infos[i].id;
-    flow->risk_infos[flow->num_risk_infos].info =
-      flow->ndpi_flow->core.risk_infos[i].info ? ndpi_strdup(flow->ndpi_flow->core.risk_infos[i].info) : NULL;
+    flow->risk_messages[flow->num_risk_infos].id = flow->ndpi_flow->core.risk_messages[i].id;
+    flow->risk_messages[flow->num_risk_infos].message =
+      flow->ndpi_flow->core.risk_messages[i].message ? ndpi_strdup(flow->ndpi_flow->core.risk_messages[i].message) : NULL;
     flow->num_risk_infos++;
   }
 

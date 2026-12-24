@@ -8162,8 +8162,8 @@ void ndpi_free_flow_core_data(struct ndpi_flow_core_struct *core) {
       u_int i;
 
       for(i=0; i<core->num_risk_infos; i++) {
-	ndpi_free(core->risk_infos[i].info);
-	core->risk_infos[i].info = NULL;
+	ndpi_free(core->risk_messages[i].message);
+	core->risk_messages[i].message = NULL;
       }
 
       core->num_risk_infos = 0;
@@ -12512,7 +12512,7 @@ void ndpi_dump_risks_score(FILE *risk_out) {
   for(i = 1; i < NDPI_MAX_RISK; i++) {
     ndpi_risk_enum r = (ndpi_risk_enum)i;
     ndpi_risk risk   = (uint64_t)2 << (r-1);
-    ndpi_risk_info* info = ndpi_risk2severity(r);
+    ndpi_risk_info* info = ndpi_risk2info(r);
     ndpi_risk_severity s =info->severity;
     u_int16_t client_score, server_score;
     u_int16_t score = ndpi_risk2score(risk, &client_score, &server_score);
@@ -13674,7 +13674,7 @@ int ndpi_check_dga_url_path(struct ndpi_detection_module_struct *ndpi_str,
   return(rc);
 }
 
-ndpi_risk_info* ndpi_risk2severity(ndpi_risk_enum risk) {
+ndpi_risk_info* ndpi_risk2info(ndpi_risk_enum risk) {
   return(&ndpi_known_risks[risk]);
 }
 

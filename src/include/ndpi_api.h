@@ -3114,6 +3114,12 @@ extern "C" {
   void ndpi_serialize_risk(ndpi_serializer *serializer, ndpi_risk risk);
 
   /**
+   * Serialize all available risk data from a flow into a serializer
+   */
+  void ndpi_serialize_risk_from_flow(ndpi_serializer *serializer,
+                                     struct ndpi_flow_struct const * const flow);
+
+  /**
    * Serialize the client/server risk score of a risk into a serializer
    */
   void ndpi_serialize_risk_score(ndpi_serializer *serializer, ndpi_risk_enum risk);
@@ -3130,7 +3136,6 @@ extern "C" {
    */
   void ndpi_serialize_proto(struct ndpi_detection_module_struct *ndpi_struct,
                             ndpi_serializer *serializer,
-                            ndpi_risk risk,
                             ndpi_confidence_t confidence,
                             ndpi_protocol l7_protocol);
 
@@ -3159,7 +3164,7 @@ extern "C" {
   /**
    * Return the info (severity, ...) of a risk or NULL if unknown
    */
-  ndpi_risk_info* ndpi_risk2severity(ndpi_risk_enum risk);
+  ndpi_risk_info* ndpi_risk2info(ndpi_risk_enum risk);
 
   /**
    * Compute the score of a risk bitmask and split it into a

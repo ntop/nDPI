@@ -1210,12 +1210,12 @@ void ndpi_serialize_risk(ndpi_serializer *serializer,
     return;
   }
 
-  ndpi_serialize_start_of_block(serializer, "flow_risk");
+  ndpi_serialize_start_of_block(serializer, "risks");
   for(i = 0; i < NDPI_MAX_RISK; i++) {
     ndpi_risk_enum r = (ndpi_risk_enum)i;
 
     if(NDPI_ISSET_BIT(risk, r)) {
-      ndpi_risk_info const * const risk_info = ndpi_risk2severity(r);
+      ndpi_risk_info const * const risk_info = ndpi_risk2info(r);
       if(risk_info == NULL)
         continue;
 
@@ -1225,6 +1225,35 @@ void ndpi_serialize_risk(ndpi_serializer *serializer,
       ndpi_serialize_risk_score(serializer, r);
       ndpi_serialize_end_of_block(serializer);
     }
+  }
+
+  ndpi_serialize_end_of_block(serializer);
+}
+
+/* ********************************** */
+
+void ndpi_serialize_risk_from_flow(ndpi_serializer *serializer,
+                                   struct ndpi_flow_struct const * const flow) {
+  u_int32_t i;
+
+
+  ndpi_serialize_start_of_block(serializer, "flow_risks");
+
+  for(i = 0; i < flow->core.num_risk_infos; i++)
+  {
+    struct ndpi_risk_message const * const risk_info = &flow->core.risk_messages[i];
+    ndpi_serialize_start_of_block_uint32(serializer, i);
+    ndpi_serialize_string_uint32(serializer, "id",
+                                 risk_info->id);
+    ndpi_serialize_string_string(serializer, "name",
+                                 ndpi_risk2str(risk_info->id));
+    ndpi_risk_info const * const info = ndpi_risk2info(risk_info->id);
+    if (info != NULL) {
+      ndpi_serialize_string_string(serializer, "severity", ndpi_severity2str(info->severity));
+    }
+    ndpi_serialize_risk_score(serializer, risk_info->id);
+    ndpi_serialize_string_string(serializer, "info", risk_info->message);
+    ndpi_serialize_end_of_block(serializer);
   }
 
   ndpi_serialize_end_of_block(serializer);
@@ -1266,13 +1295,11 @@ void ndpi_serialize_confidence(ndpi_serializer *serializer,
 
 void ndpi_serialize_proto(struct ndpi_detection_module_struct *ndpi_struct,
                           ndpi_serializer *serializer,
-                          ndpi_risk risk,
                           ndpi_confidence_t confidence,
                           ndpi_protocol l7_protocol)
 {
   char buf[64];
 
-  ndpi_serialize_risk(serializer, risk);
   ndpi_serialize_confidence(serializer, confidence);
   ndpi_serialize_string_string(serializer, "proto", ndpi_protocol2name(ndpi_struct, l7_protocol.proto, buf, sizeof(buf)));
   ndpi_serialize_string_string(serializer, "proto_id", ndpi_protocol2id(l7_protocol.proto, buf, sizeof(buf)));
@@ -1694,7 +1721,8 @@ int ndpi_dpi2json(struct ndpi_detection_module_struct *ndpi_struct,
   if(flow == NULL) return(-1);
 
   ndpi_serialize_start_of_block(serializer, "ndpi");
-  ndpi_serialize_proto(ndpi_struct, serializer, flow->core.risk, flow->core.confidence, l7_protocol);
+  ndpi_serialize_proto(ndpi_struct, serializer, flow->core.confidence, l7_protocol);
+  ndpi_serialize_risk_from_flow(serializer, flow);
 
   host_server_name = ndpi_get_flow_info(flow, &l7_protocol);
 
@@ -3164,7 +3192,7 @@ u_int16_t ndpi_risk2score(ndpi_risk risk,
     ndpi_risk_enum r = (ndpi_risk_enum)i;
 
     if(NDPI_ISSET_BIT(risk, r)) {
-      ndpi_risk_info *info = ndpi_risk2severity(r);
+      ndpi_risk_info *info = ndpi_risk2info(r);
       u_int16_t val = 0, client_score_val;
 
       switch(info->severity) {
@@ -3713,12 +3741,12 @@ void ndpi_handle_risk_exceptions(struct ndpi_detection_module_struct *ndpi_str,
 	  were already triggered: we need to clean them up
 	*/
 	for(i=0; i<core->num_risk_infos; i++) {
-	  if(core->risk_infos[i].info != NULL) {
-	    ndpi_free(core->risk_infos[i].info);
-	    core->risk_infos[i].info = NULL;
+	  if(core->risk_messages[i].message != NULL) {
+	    ndpi_free(core->risk_messages[i].message);
+	    core->risk_messages[i].message = NULL;
 	  }
 
-	  core->risk_infos[i].id = NDPI_NO_RISK;
+	  core->risk_messages[i].id = NDPI_NO_RISK;
 	}
 
 	core->num_risk_infos = 0;
@@ -3775,8 +3803,8 @@ void ndpi_set_risk(struct ndpi_detection_module_struct *ndpi_str,
 	  char *s = ndpi_strdup(risk_message);
 
 	  if(s != NULL) {
-	    core->risk_infos[core->num_risk_infos].id = r;
-	    core->risk_infos[core->num_risk_infos].info = s;
+	    core->risk_messages[core->num_risk_infos].id = r;
+	    core->risk_messages[core->num_risk_infos].message = s;
 	    core->num_risk_infos++;
 	  }
 	}
@@ -3786,21 +3814,21 @@ void ndpi_set_risk(struct ndpi_detection_module_struct *ndpi_str,
     u_int8_t i;
 
     for(i = 0; i < core->num_risk_infos; i++)
-      if(core->risk_infos[i].id == r) {
-	if((core->risk_infos[i].info != NULL)
+      if(core->risk_messages[i].id == r) {
+	if((core->risk_messages[i].message != NULL)
 	   && (r != NDPI_SUSPICIOUS_ENTROPY /* Entropy changes when recomputed, so let's keep only one message */)
 	   /* Messages are different */
-	   && strcmp(core->risk_infos[i].info, risk_message)
-	   && (strstr(core->risk_infos[i].info, risk_message) == NULL)
+	   && strcmp(core->risk_messages[i].message, risk_message)
+	   && (strstr(core->risk_messages[i].message, risk_message) == NULL)
 	   ) {
 	  char buf[1024];
 
 	  /* Concatenate risks info */
 	  snprintf(buf, sizeof(buf), "%s;%s",
-		   core->risk_infos[i].info, risk_message);
+		   core->risk_messages[i].message, risk_message);
 
-	  ndpi_free(core->risk_infos[i].info);
-	  core->risk_infos[i].info = ndpi_strdup(buf);
+	  ndpi_free(core->risk_messages[i].message);
+	  core->risk_messages[i].message = ndpi_strdup(buf);
 	}
 
         return;
@@ -3814,8 +3842,8 @@ void ndpi_set_risk(struct ndpi_detection_module_struct *ndpi_str,
       char *s = ndpi_strdup(risk_message);
 
       if(s != NULL) {
-        core->risk_infos[core->num_risk_infos].id = r;
-        core->risk_infos[core->num_risk_infos].info = s;
+        core->risk_messages[core->num_risk_infos].id = r;
+        core->risk_messages[core->num_risk_infos].message = s;
         core->num_risk_infos++;
       }
     }
@@ -3836,15 +3864,15 @@ void ndpi_unset_risk(struct ndpi_detection_module_struct *ndpi_str,
       return;
 
     for(i = 0; i < core->num_risk_infos; i++) {
-      if(core->risk_infos[i].id == r) {
-        core->risk_infos[i].id = 0;
-        if(core->risk_infos[i].info) {
-          ndpi_free(core->risk_infos[i].info);
-          core->risk_infos[i].info = NULL;
+      if(core->risk_messages[i].id == r) {
+        core->risk_messages[i].id = 0;
+        if(core->risk_messages[i].message) {
+          ndpi_free(core->risk_messages[i].message);
+          core->risk_messages[i].message = NULL;
         }
         for(j = i + 1; j < core->num_risk_infos; j++) {
-          core->risk_infos[j - 1].id = core->risk_infos[j].id;
-          core->risk_infos[j - 1].info = core->risk_infos[j].info;
+          core->risk_messages[j - 1].id = core->risk_messages[j].id;
+          core->risk_messages[j - 1].message = core->risk_messages[j].message;
         }
         core->num_risk_infos--;
       }
@@ -4280,8 +4308,8 @@ int ndpi_snprintf(char * str, size_t size, char const * format, ...) {
 
 static int risk_infos_pair_cmp (const void *_a, const void *_b)
 {
-  struct ndpi_risk_information *a = (struct ndpi_risk_information *)_a;
-  struct ndpi_risk_information *b = (struct ndpi_risk_information *)_b;
+  struct ndpi_risk_message *a = (struct ndpi_risk_message *)_a;
+  struct ndpi_risk_message *b = (struct ndpi_risk_message *)_b;
 
   return b->id - a->id;
 }
@@ -4292,7 +4320,7 @@ char* ndpi_get_flow_risk_info(struct ndpi_flow_struct *flow,
 			      char *out, u_int out_len,
 			      u_int8_t use_json) {
   u_int i, offset = 0;
-  struct ndpi_risk_information *ordered_risk_infos;
+  struct ndpi_risk_message *ordered_risk_messages;
 
   if((out == NULL)
      || (flow == NULL)
@@ -4300,13 +4328,13 @@ char* ndpi_get_flow_risk_info(struct ndpi_flow_struct *flow,
     return(NULL);
 
   /* Ordered list of flow risk infos */
-  ordered_risk_infos = ndpi_malloc(sizeof(flow->core.risk_infos));
-  if(!ordered_risk_infos)
+  ordered_risk_messages = ndpi_malloc(sizeof(flow->core.risk_messages));
+  if(!ordered_risk_messages)
     return(NULL);
 
-  memcpy(ordered_risk_infos, flow->core.risk_infos, sizeof(flow->core.risk_infos));
-  qsort(ordered_risk_infos, flow->core.num_risk_infos,
-	sizeof(struct ndpi_risk_information), risk_infos_pair_cmp);
+  memcpy(ordered_risk_messages, flow->core.risk_messages, sizeof(flow->core.risk_messages));
+  qsort(ordered_risk_messages, flow->core.num_risk_infos,
+	sizeof(struct ndpi_risk_message), risk_infos_pair_cmp);
 
   if(use_json) {
     ndpi_serializer serializer;
@@ -4314,14 +4342,14 @@ char* ndpi_get_flow_risk_info(struct ndpi_flow_struct *flow,
     char *buffer;
 
     if(ndpi_init_serializer(&serializer, ndpi_serialization_format_json) == -1) {
-      ndpi_free(ordered_risk_infos);
+      ndpi_free(ordered_risk_messages);
       return(NULL);
     }
 
     for(i=0; i<flow->core.num_risk_infos; i++)
       ndpi_serialize_uint32_string(&serializer,
-                                   ordered_risk_infos[i].id,
-                                   ordered_risk_infos[i].info);
+                                   ordered_risk_messages[i].id,
+                                   ordered_risk_messages[i].message);
 
     buffer = ndpi_serializer_get_buffer(&serializer, &buffer_len);
 
@@ -4334,7 +4362,7 @@ char* ndpi_get_flow_risk_info(struct ndpi_flow_struct *flow,
 
     ndpi_term_serializer(&serializer);
 
-    ndpi_free(ordered_risk_infos);
+    ndpi_free(ordered_risk_messages);
     return(out);
   } else {
     out[0] = '\0', out_len--;
@@ -4342,7 +4370,7 @@ char* ndpi_get_flow_risk_info(struct ndpi_flow_struct *flow,
     for(i=0; (i<flow->core.num_risk_infos) && (out_len > offset); i++) {
       int rc = snprintf(&out[offset], out_len-offset, "%s%s",
 			(i == 0) ? "" : ";",
-			ordered_risk_infos[i].info);
+			ordered_risk_messages[i].message);
 
       if(rc <= 0)
 	break;
@@ -4354,7 +4382,7 @@ char* ndpi_get_flow_risk_info(struct ndpi_flow_struct *flow,
 
     out[offset] = '\0';
 
-    ndpi_free(ordered_risk_infos);
+    ndpi_free(ordered_risk_messages);
     return(out[0] == '\0' ? NULL : out);
   }
 }
