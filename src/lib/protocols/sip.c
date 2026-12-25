@@ -198,6 +198,7 @@ static void search_metadata(struct ndpi_detection_module_struct *ndpi_struct, st
           if(imsi) {
             NDPI_LOG_DBG2(ndpi_struct, "Found From IMSI: %.*s\n", imsi_len, imsi);
             memcpy(flow->metadata.protos.sip.from_imsi, imsi, imsi_len);
+            flow->metadata.protos.sip.from_imsi[imsi_len] = '\0';
           }
         }
       }
@@ -219,6 +220,7 @@ static void search_metadata(struct ndpi_detection_module_struct *ndpi_struct, st
           if(imsi) {
             NDPI_LOG_DBG2(ndpi_struct, "Found To IMSI: %.*s\n", imsi_len, imsi);
             memcpy(flow->metadata.protos.sip.to_imsi, imsi, imsi_len);
+            flow->metadata.protos.sip.to_imsi[imsi_len] = '\0';
           }
         }
       }
