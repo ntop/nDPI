@@ -12,7 +12,7 @@ LDFLAGS=@LDFLAGS@
 # For plugins, we need: 
 #  * dynamic library
 #  * Linux or Mac
-AM_CFLAGS+=-fPIC -DPIC -DNDPI_LIB_COMPILATION -I$(top_srcdir)/src/include -I$(top_builddir)/src/include @NDPI_CFLAGS@ @CUSTOM_NDPI@
+AM_CFLAGS+=-fPIC -DPIC -DNDPI_LIB_COMPILATION -I$(top_srcdir)/src/include -I$(top_builddir)/src/include @NDPI_CFLAGS@ @CUSTOM_NDPI@ @ADDITIONAL_INCS@
 AM_LDFLAGS=@NDPI_LDFLAGS@
 # After the user's LDFLAGS, to override any "-z defs" there
 PLUGINS_LDFLAGS=@PLUGINS_LDFLAGS@

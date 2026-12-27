@@ -4642,7 +4642,7 @@ extern "C" {
 
 /* Enterprise build: public definitions (i.e. the ids of the enterprise protocols) and APIs */
 #ifdef NDPI_ENTERPRISE
-#include "enterprise/ndpi_enterprise_api.h"
+#include "ndpi_enterprise_api.h"
 #endif
 
 #endif	/* __NDPI_API_H__ */

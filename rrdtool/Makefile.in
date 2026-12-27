@@ -8,7 +8,7 @@ CC=@CC@
 LDFLAGS=@LDFLAGS@
 CFLAGS=@CFLAGS@
 AM_CFLAGS=@NDPI_CFLAGS@
-INC=-I $(top_srcdir)/src/include -I $(top_builddir)/src/include -I/usr/local/include
+INC=-I $(top_srcdir)/src/include -I $(top_builddir)/src/include -I/usr/local/include @ADDITIONAL_INCS@
 AM_LDFLAGS=@NDPI_LDFLAGS@
 ENABLE_STATIC        = @enable_static@
 ifeq ($(ENABLE_STATIC),yes)

@@ -67,7 +67,6 @@ ifneq ($(ENTERPRISE_DIR),)
 ENT_SRCDIR := $(ENTERPRISE_DIR)/src/lib
 ENT_INCDIR := $(ENTERPRISE_DIR)/src/include
 ENT_HEADERS := $(wildcard $(ENT_INCDIR)/*.h)
-ENT_INC_STAMP = $(ENT_INC_COPY_DIR)/.stamp
 # Internal enterprise headers with the same name of a public one
 ENT_BAD_H := $(strip $(foreach f,$(wildcard $(ENT_SRCDIR)/*.h),$(if $(wildcard $(srcdir)/$(notdir $(f)) $(srcdir)/protocols/$(notdir $(f)) $(top_srcdir)/src/include/$(notdir $(f))),$(f))))
 ifneq ($(ENT_BAD_H),)
@@ -146,16 +145,7 @@ ndpi_fingerprint.o: $(srcdir)/ndpi_os_fingerprint.c.inc
 # The generated headers have no compiler-tracked dependency until the first
 # build has produced the .d files, so list them explicitly to order the very
 # first compile.
-$(OBJECTS): $(top_builddir)/src/include/ndpi_config.h $(top_builddir)/src/include/ndpi_define.h $(ENT_INC_STAMP)
-
-ifneq ($(ENTERPRISE_DIR),)
-# Copy all of them again, so that a header removed from DIR is removed here, too
-$(ENT_INC_STAMP): $(ENT_HEADERS) Makefile
-	$(RM) -r $(ENT_INC_COPY_DIR)
-	mkdir -p $(ENT_INC_COPY_DIR)
-	cp $(ENT_HEADERS) $(ENT_INC_COPY_DIR)/
-	touch $@
-endif
+$(OBJECTS): $(top_builddir)/src/include/ndpi_config.h $(top_builddir)/src/include/ndpi_define.h
 
 # Automatic dependency tracking
 DEPFLAGS = -MMD -MP -MT $@ -MF $(@:.o=.d)
