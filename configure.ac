@@ -307,10 +307,10 @@ ENTERPRISE_DIR=
 NDPI_ENTERPRISE_DEFINE="/* #undef NDPI_ENTERPRISE */"
 AC_ARG_WITH(enterprise,
   AS_HELP_STRING([--with-enterprise@<:@=DIR@:>@],
-                 [Build the enterprise version, using the private sources in DIR (default: ../ndpi-pro/nDPI-enterprise)]))
+                 [Build the enterprise version, using the private sources in DIR (default: ../ndpi-pro/enterprise)]))
 AS_IF([test "x${with_enterprise}" != "x" && test "x${with_enterprise}" != "xno"], [
   AS_IF([test "x${with_enterprise}" = "xyes"],
-        [ENTERPRISE_DIR="${srcdir}/../ndpi-pro/nDPI-enterprise"],
+        [ENTERPRISE_DIR="${srcdir}/../ndpi-pro/enterprise"],
         [ENTERPRISE_DIR="${with_enterprise}"])
   AS_IF([test ! -d "${ENTERPRISE_DIR}/src/lib"],
         [AC_MSG_ERROR([enterprise sources not found: missing ${ENTERPRISE_DIR}/src/lib])])
