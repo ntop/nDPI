@@ -35,7 +35,7 @@
  * Look for the latest version at https://docs.nano.org/releases/node-releases
  */
 #define NANO_MIN_PROTOCOL_VER 18
-#define NANO_MAX_PROTOCOL_VER 20
+#define NANO_MAX_PROTOCOL_VER 21
 
 static void ndpi_int_nano_add_connection(struct ndpi_detection_module_struct *ndpi_struct,
                                          struct ndpi_flow_struct *flow)
@@ -66,9 +66,9 @@ static void ndpi_search_nano(struct ndpi_detection_module_struct *ndpi_struct, s
     const u_int8_t use_ver = packet->payload[3];
     const u_int8_t min_ver = packet->payload[4];
 
-    if (max_ver == NANO_MAX_PROTOCOL_VER &&
-        use_ver <= NANO_MAX_PROTOCOL_VER && use_ver >= NANO_MIN_PROTOCOL_VER &&
-        min_ver >= NANO_MIN_PROTOCOL_VER && min_ver < NANO_MAX_PROTOCOL_VER &&
+    if (max_ver >= NANO_MIN_PROTOCOL_VER && max_ver <= NANO_MAX_PROTOCOL_VER &&
+        use_ver <= max_ver && use_ver >= min_ver &&
+        min_ver >= NANO_MIN_PROTOCOL_VER &&
         packet->payload[5] <= 0x0F)
     {
       ndpi_int_nano_add_connection(ndpi_struct, flow);
