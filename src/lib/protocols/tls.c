@@ -1025,7 +1025,9 @@ void processCertificateElements(struct ndpi_detection_module_struct *ndpi_struct
 				      packet->payload[i+2] & 0xFF,
 				      packet->payload[i+3] & 0xFF);
 		      } else if(len == 16 /* IPv6 */) {
-			struct in6_addr addr = *(struct in6_addr *)&packet->payload[i];
+			struct in6_addr addr;
+
+			memcpy(&addr, &packet->payload[i], sizeof(addr));
 			inet_ntop(AF_INET6, &addr, dNSName, sizeof(dNSName));
 		      } else {
 			/* Is that possibile? Better safe than sorry */
