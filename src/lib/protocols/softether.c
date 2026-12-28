@@ -200,8 +200,8 @@ static int dissect_softether_host_fqdn(struct ndpi_flow_struct *flow,
   payload += value_siz;
   payload_len -= value_siz;
 
-  if(val1.value_size > 0 &&
-     strncmp(val1.value.ptr.value_str, "host_name", value_siz) == 0)
+  if(val1.value_size == NDPI_STATICSTRING_LEN("host_name") &&
+     memcmp(val1.value.ptr.value_str, "host_name", NDPI_STATICSTRING_LEN("host_name")) == 0)
     got_hostname = 1;
 
   for (; tuple_count > 0; --tuple_count) {
@@ -226,8 +226,8 @@ static int dissect_softether_host_fqdn(struct ndpi_flow_struct *flow,
       got_fqdn = 0;
     }
 
-    if(val2.type == VALUE_DATA && val2.value_size > 0 &&
-       strncmp(val2.value.ptr.value_str, "ddns_fqdn", val2.value_size) == 0)	{
+    if(val2.type == VALUE_DATA && val2.value_size == NDPI_STATICSTRING_LEN("ddns_fqdn") &&
+       memcmp(val2.value.ptr.value_str, "ddns_fqdn", NDPI_STATICSTRING_LEN("ddns_fqdn")) == 0)	{
       got_fqdn = 1;
     }
 
