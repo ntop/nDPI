@@ -201,6 +201,10 @@ typedef enum {
   NDPI_MAX_RISK /* must be <= 63 due to (**) */
 } ndpi_risk_enum;
 
+/*
+  Bitmap of risks. Please do NOT access it directly (|, &, <<, == 0, ...) but use
+  only the ndpi_risk_bitmap_*() functions: the type will change to handle more risks
+*/
 typedef u_int64_t ndpi_risk; /* (**) */
 
 /*Used mainly by configuration */

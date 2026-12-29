@@ -2366,6 +2366,66 @@ static void riskUtilsUnitTest(void) {
   u_int16_t score_multi = ndpi_risk2score(risk_bits, &client_score, &server_score);
   assert(score_multi > score_single);
 }
+
+/* *********************************************** */
+
+static void riskBitmapUnitTest(void) {
+  const ndpi_risk_enum last = (ndpi_risk_enum)(NDPI_MAX_RISK - 1);
+  ndpi_risk a, b;
+  int i;
+
+  ndpi_risk_bitmap_reset(&a);
+  assert(ndpi_risk_bitmap_is_empty(&a));
+
+  /* One risk at a time */
+  for(i = 0; i < NDPI_MAX_RISK; i++) {
+    int j;
+
+    ndpi_risk_bitmap_set(&a, (ndpi_risk_enum)i);
+    assert(!ndpi_risk_bitmap_is_empty(&a));
+
+    for(j = 0; j < NDPI_MAX_RISK; j++)
+      assert(ndpi_risk_bitmap_is_set(&a, (ndpi_risk_enum)j) == (i == j));
+
+    ndpi_risk_bitmap_clear(&a, (ndpi_risk_enum)i);
+    assert(ndpi_risk_bitmap_is_empty(&a));
+  }
+
+  /* Invalid risks are ignored */
+  ndpi_risk_bitmap_set(&a, NDPI_MAX_RISK);
+  assert(ndpi_risk_bitmap_is_empty(&a));
+  ndpi_risk_bitmap_set_all(&a);
+  assert(!ndpi_risk_bitmap_is_set(&a, NDPI_MAX_RISK));
+  ndpi_risk_bitmap_clear(&a, NDPI_MAX_RISK);
+  ndpi_risk_bitmap_set_all(&b);
+  assert(ndpi_risk_bitmap_equal(&a, &b));
+
+  for(i = 0; i < NDPI_MAX_RISK; i++)
+    assert(ndpi_risk_bitmap_is_set(&a, (ndpi_risk_enum)i));
+
+  /* Operations between bitmaps */
+  ndpi_risk_bitmap_reset(&a), ndpi_risk_bitmap_reset(&b);
+  ndpi_risk_bitmap_set(&a, NDPI_URL_POSSIBLE_XSS);
+  ndpi_risk_bitmap_set(&b, last);
+  assert(!ndpi_risk_bitmap_equal(&a, &b));
+  assert(!ndpi_risk_bitmap_intersects(&a, &b));
+
+  ndpi_risk_bitmap_or(&a, &b);
+  assert(ndpi_risk_bitmap_is_set(&a, NDPI_URL_POSSIBLE_XSS));
+  assert(ndpi_risk_bitmap_is_set(&a, last));
+  assert(ndpi_risk_bitmap_intersects(&a, &b));
+
+  ndpi_risk_bitmap_and(&a, &b);
+  assert(ndpi_risk_bitmap_equal(&a, &b));
+
+  /* 64-bit integers */
+  ndpi_risk_bitmap_set_u64(&a, (1ULL << NDPI_URL_POSSIBLE_XSS) | (1ULL << NDPI_UNSAFE_PROTOCOL));
+  assert(ndpi_risk_bitmap_is_set(&a, NDPI_URL_POSSIBLE_XSS));
+  assert(ndpi_risk_bitmap_is_set(&a, NDPI_UNSAFE_PROTOCOL));
+  assert(!ndpi_risk_bitmap_is_set(&a, NDPI_NO_RISK));
+  assert(ndpi_risk_bitmap_get_u64(&a) == ((1ULL << NDPI_URL_POSSIBLE_XSS) | (1ULL << NDPI_UNSAFE_PROTOCOL)));
+}
+
 /* *********************************************** */
 
 static void cryptoUnitTest(void) {
@@ -2676,6 +2736,7 @@ void run_unit_tests() {
   hashFunctionsUnitTest();
   bitmap64FuseUnitTest();
   riskUtilsUnitTest();
+  riskBitmapUnitTest();
   cryptoUnitTest();
   hexDecodeUnitTest();
   tlsBlocksUnitTest();

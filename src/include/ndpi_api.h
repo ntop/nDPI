@@ -3140,6 +3140,76 @@ extern "C" {
                             ndpi_protocol l7_protocol);
 
   /**
+   * Clear all the risks of the bitmap
+   */
+  void ndpi_risk_bitmap_reset(ndpi_risk *b);
+
+  /**
+   * Set all the risks of the bitmap
+   */
+  void ndpi_risk_bitmap_set_all(ndpi_risk *b);
+
+  /**
+   * Set a risk in the bitmap (no-op if the risk is not valid)
+   */
+  void ndpi_risk_bitmap_set(ndpi_risk *b, ndpi_risk_enum r);
+
+  /**
+   * Clear a risk from the bitmap (no-op if the risk is not valid)
+   */
+  void ndpi_risk_bitmap_clear(ndpi_risk *b, ndpi_risk_enum r);
+
+  /**
+   * Check whether a risk is set in the bitmap
+   *
+   * @return  1 if the risk is set, 0 otherwise (or if the risk is not valid)
+   */
+  int ndpi_risk_bitmap_is_set(const ndpi_risk *b, ndpi_risk_enum r);
+
+  /**
+   * Check whether the bitmap has no risks
+   *
+   * @return  1 if no risk is set, 0 otherwise
+   */
+  int ndpi_risk_bitmap_is_empty(const ndpi_risk *b);
+
+  /**
+   * Check whether two bitmaps have the same risks
+   *
+   * @return  1 if the bitmaps are equal, 0 otherwise
+   */
+  int ndpi_risk_bitmap_equal(const ndpi_risk *a, const ndpi_risk *b);
+
+  /**
+   * Check whether two bitmaps have at least one risk in common
+   *
+   * @return  1 if there is a common risk, 0 otherwise
+   */
+  int ndpi_risk_bitmap_intersects(const ndpi_risk *a, const ndpi_risk *b);
+
+  /**
+   * Add to dst all the risks of src
+   */
+  void ndpi_risk_bitmap_or(ndpi_risk *dst, const ndpi_risk *src);
+
+  /**
+   * Keep in dst only the risks that are also in src
+   */
+  void ndpi_risk_bitmap_and(ndpi_risk *dst, const ndpi_risk *src);
+
+  /**
+   * Return the first 64 risks (ids 0-63) as a 64-bit integer, where the bit N is
+   * the risk with id N. To be used only with data formats limited to 64 risks
+   */
+  u_int64_t ndpi_risk_bitmap_get_u64(const ndpi_risk *b);
+
+  /**
+   * Set the bitmap from a 64-bit integer (see ndpi_risk_bitmap_get_u64()):
+   * all the risks with id > 63 are cleared
+   */
+  void ndpi_risk_bitmap_set_u64(ndpi_risk *b, u_int64_t v);
+
+  /**
    * Return the string representation of a risk
    */
   const char* ndpi_risk2str(ndpi_risk_enum risk);
