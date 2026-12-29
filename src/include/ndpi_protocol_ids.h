@@ -334,7 +334,7 @@ typedef enum {
   NDPI_PROTOCOL_CNN                   = 180, /* CNN is an American news television channel providing 24-hour news
                                                 coverage. */
   NDPI_PROTOCOL_MEGACO                = 181, /* Megaco (H.248) protocol for controlling media gateways in VoIP. */
-  NDPI_PROTOCOL_RESP                  = 182, /* RESP (REdis Serialization Protocol) is the wire protocol used by
+  NDPI_PROTOCOL_REDIS                 = 182, /* RESP (REdis Serialization Protocol) is the wire protocol used by
                                                 Redis clients to communicate with Redis servers. */
   NDPI_PROTOCOL_PINTEREST             = 183, /* Pinterest is a social media platform for sharing images and ideas. */
   NDPI_PROTOCOL_OSPF                  = 184, /* OSPF (Open Shortest Path First) is a routing protocol for IP

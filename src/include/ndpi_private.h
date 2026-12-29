@@ -911,7 +911,7 @@ void init_quake_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_quic_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_radius_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_rdp_dissector(struct ndpi_detection_module_struct *ndpi_struct);
-void init_resp_dissector(struct ndpi_detection_module_struct *ndpi_struct);
+void init_redis_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_rsync_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_rtcp_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_rtmp_dissector(struct ndpi_detection_module_struct *ndpi_struct);

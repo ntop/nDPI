@@ -1646,9 +1646,9 @@ References: [ITU-T H.248:](https://www.itu.int/rec/T-REC-H.248.1)
 
 <a id="proto-182"></a>
 
-## `NDPI_PROTOCOL_RESP` {#ndpi-protocol-resp}
+## `NDPI_PROTOCOL_REDIS` {#ndpi-protocol-redis}
 
-RESP (REdis Serialization Protocol) is the wire protocol used by Redis clients to communicate with Redis servers. It's a simple, text-based protocol designed for high performance.
+Redis (Remote Dictionary Server) is an open-source/source-available in-memory key–value database and data structure store, widely used for sub-millisecond caching, session storage, messaging, and search/vector workloads.
 
 References: [Redis Protocol Specs:](https://redis.io/docs/reference/protocol-spec/)
 

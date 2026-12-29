@@ -204,7 +204,7 @@ nDPI is an open source DPI (Deep Packet Inspection) toolkit for traffic analysis
   - [NDPI_PROTOCOL_EBAY](/protocols.md#ndpi-protocol-ebay)
   - [NDPI_PROTOCOL_CNN](/protocols.md#ndpi-protocol-cnn)
   - [NDPI_PROTOCOL_MEGACO](/protocols.md#ndpi-protocol-megaco)
-  - [NDPI_PROTOCOL_RESP](/protocols.md#ndpi-protocol-resp)
+  - [NDPI_PROTOCOL_REDIS](/protocols.md#ndpi-protocol-redis)
   - [NDPI_PROTOCOL_PINTEREST](/protocols.md#ndpi-protocol-pinterest)
   - [NDPI_PROTOCOL_OSPF](/protocols.md#ndpi-protocol-ospf)
   - [NDPI_PROTOCOL_TELEGRAM](/protocols.md#ndpi-protocol-telegram)
