@@ -4457,7 +4457,7 @@ static void ndpi_add_domain_risk_exceptions(struct ndpi_detection_module_struct 
     "dropboxusercontent.com",
     NULL /* End */
   };
-  const ndpi_risk risks_to_mask[] = {
+  const ndpi_risk_enum risks_to_mask[] = {
     NDPI_SUSPICIOUS_DGA_DOMAIN,
     NDPI_BINARY_APPLICATION_TRANSFER,
     NDPI_NUMERIC_IP_HOST,
@@ -4465,10 +4465,12 @@ static void ndpi_add_domain_risk_exceptions(struct ndpi_detection_module_struct 
     NDPI_NO_RISK /* End */
   };
   u_int i;
-  ndpi_risk mask = ((ndpi_risk)-1);
+  ndpi_risk mask;
+
+  ndpi_risk_bitmap_set_all(&mask);
 
   for(i=0; risks_to_mask[i] != NDPI_NO_RISK; i++)
-    mask &= ~(1ULL << risks_to_mask[i]);
+    ndpi_risk_bitmap_clear(&mask, risks_to_mask[i]);
 
   for(i=0; domains[i] != NULL; i++)
     ndpi_add_host_risk_mask(ndpi_str, (char*)domains[i], mask);
@@ -5584,7 +5586,9 @@ static int ndpi_handle_rule(struct ndpi_detection_module_struct *ndpi_str,
       char *value = strtok(NULL, "=");
 
       if(value) {
-	ndpi_risk risk_mask = (ndpi_risk)atoll(value);
+	ndpi_risk risk_mask;
+
+	ndpi_risk_bitmap_set_u64(&risk_mask, (u_int64_t)atoll(value));
 
 	if(!strcmp(rule_type, "ip_risk_mask") ||
 	   !strcmp(rule_type, "ipv6_risk_mask")) {
@@ -9423,7 +9427,8 @@ static void ndpi_reconcile_protocols(struct ndpi_detection_module_struct *ndpi_s
 
   /* This function can NOT access &ndpi_str->packet since it is called also from ndpi_detection_giveup() */
 
-  if((core->risk != 0) && (core->risk != core->risk_shadow)) {
+  if((!ndpi_risk_bitmap_is_empty(&core->risk))
+     && (!ndpi_risk_bitmap_equal(&core->risk, &core->risk_shadow))) {
     /* Trick to avoid evaluating exceptions when nothing changed */
     ndpi_handle_risk_exceptions(ndpi_str, core);
     core->risk_shadow = core->risk;
@@ -12511,11 +12516,14 @@ void ndpi_dump_risks_score(FILE *risk_out) {
 
   for(i = 1; i < NDPI_MAX_RISK; i++) {
     ndpi_risk_enum r = (ndpi_risk_enum)i;
-    ndpi_risk risk   = (uint64_t)2 << (r-1);
+    ndpi_risk risk;
     ndpi_risk_info* info = ndpi_risk2info(r);
     ndpi_risk_severity s =info->severity;
-    u_int16_t client_score, server_score;
-    u_int16_t score = ndpi_risk2score(risk, &client_score, &server_score);
+    u_int16_t client_score, server_score, score;
+
+    ndpi_risk_bitmap_reset(&risk);
+    ndpi_risk_bitmap_set(&risk, r);
+    score = ndpi_risk2score(risk, &client_score, &server_score);
 
     fprintf(risk_out, "%3d %-46s %-44s %-8s %-8u %-8u %-8u\n",
 	    i, ndpi_risk2code(r), ndpi_risk2str(r),

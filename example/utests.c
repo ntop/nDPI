@@ -2342,27 +2342,27 @@ static void riskUtilsUnitTest(void) {
   assert(ndpi_code2risk(ndpi_risk2code(NDPI_NON_PQC_FLOW)) == NDPI_NON_PQC_FLOW);
 
   /* ndpi_risk2score: verify specific risk has non-zero total score */
-  risk_bits = 0;
-  NDPI_SET_BIT(risk_bits, NDPI_TLS_SELFSIGNED_CERTIFICATE);
+  ndpi_risk_bitmap_reset(&risk_bits);
+  ndpi_risk_bitmap_set(&risk_bits, NDPI_TLS_SELFSIGNED_CERTIFICATE);
   u_int16_t total = ndpi_risk2score(risk_bits, &client_score, &server_score);
   assert(total > 0);
   assert(client_score + server_score == total);
 
   /* No risk -> zero score */
-  risk_bits = 0;
+  ndpi_risk_bitmap_reset(&risk_bits);
   total = ndpi_risk2score(risk_bits, &client_score, &server_score);
   assert(total == 0);
   assert(client_score == 0);
   assert(server_score == 0);
 
   /* Multiple risks combine */
-  risk_bits = 0;
-  NDPI_SET_BIT(risk_bits, NDPI_TLS_SELFSIGNED_CERTIFICATE);
+  ndpi_risk_bitmap_reset(&risk_bits);
+  ndpi_risk_bitmap_set(&risk_bits, NDPI_TLS_SELFSIGNED_CERTIFICATE);
   u_int16_t score_single = ndpi_risk2score(risk_bits, &client_score, &server_score);
 
-  risk_bits = 0;
-  NDPI_SET_BIT(risk_bits, NDPI_TLS_SELFSIGNED_CERTIFICATE);
-  NDPI_SET_BIT(risk_bits, NDPI_TLS_OBSOLETE_VERSION);
+  ndpi_risk_bitmap_reset(&risk_bits);
+  ndpi_risk_bitmap_set(&risk_bits, NDPI_TLS_SELFSIGNED_CERTIFICATE);
+  ndpi_risk_bitmap_set(&risk_bits, NDPI_TLS_OBSOLETE_VERSION);
   u_int16_t score_multi = ndpi_risk2score(risk_bits, &client_score, &server_score);
   assert(score_multi > score_single);
 }

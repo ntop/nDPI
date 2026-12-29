@@ -1287,7 +1287,7 @@ void ndpi_serialize_risk(ndpi_serializer *serializer,
                          ndpi_risk risk) {
   u_int32_t i;
 
-  if(risk == 0) {
+  if(ndpi_risk_bitmap_is_empty(&risk)) {
     return;
   }
 
@@ -1295,7 +1295,7 @@ void ndpi_serialize_risk(ndpi_serializer *serializer,
   for(i = 0; i < NDPI_MAX_RISK; i++) {
     ndpi_risk_enum r = (ndpi_risk_enum)i;
 
-    if(NDPI_ISSET_BIT(risk, r)) {
+    if(ndpi_risk_bitmap_is_set(&risk, r)) {
       ndpi_risk_info const * const risk_info = ndpi_risk2info(r);
       if(risk_info == NULL)
         continue;
@@ -1345,13 +1345,14 @@ void ndpi_serialize_risk_from_flow(ndpi_serializer *serializer,
 void ndpi_serialize_risk_score(ndpi_serializer *serializer,
                                ndpi_risk_enum risk) {
   u_int16_t rs, rs_client = 0, rs_server = 0;
-  ndpi_risk risk_bitmap = 0;
+  ndpi_risk risk_bitmap;
 
   if(risk == NDPI_NO_RISK || risk >= NDPI_MAX_RISK) {
     return;
   }
 
-  NDPI_SET_BIT(risk_bitmap, risk);
+  ndpi_risk_bitmap_reset(&risk_bitmap);
+  ndpi_risk_bitmap_set(&risk_bitmap, risk);
 
   ndpi_serialize_start_of_block(serializer, "risk_score");
   rs = ndpi_risk2score(risk_bitmap, &rs_client, &rs_server);
@@ -3270,12 +3271,12 @@ u_int16_t ndpi_risk2score(ndpi_risk risk,
 
   *client_score = *server_score = 0; /* Reset values */
 
-  if(risk == 0) return(0);
+  if(ndpi_risk_bitmap_is_empty(&risk)) return(0);
 
   for(i = 0; i < NDPI_MAX_RISK; i++) {
     ndpi_risk_enum r = (ndpi_risk_enum)i;
 
-    if(NDPI_ISSET_BIT(risk, r)) {
+    if(ndpi_risk_bitmap_is_set(&risk, r)) {
       ndpi_risk_info *info = ndpi_risk2info(r);
       u_int16_t val = 0, client_score_val;
 
@@ -3805,10 +3806,10 @@ int is_flowrisk_info_enabled(struct ndpi_detection_module_struct *ndpi_str, ndpi
 
 void ndpi_handle_risk_exceptions(struct ndpi_detection_module_struct *ndpi_str,
 				 struct ndpi_flow_core_struct *core) {
-  if(core->risk == 0) return; /* Nothing to do */
+  if(ndpi_risk_bitmap_is_empty(&core->risk)) return; /* Nothing to do */
 
   if((!core->host_risk_mask_evaluated) && (!core->ip_risk_mask_evaluated))
-    core->risk_mask = (u_int64_t)-1; /* No mask */
+    ndpi_risk_bitmap_set_all(&core->risk_mask); /* No mask */
 
   if(!core->host_risk_mask_evaluated) {
     char *host = ndpi_get_flow_name(core);
@@ -3817,7 +3818,7 @@ void ndpi_handle_risk_exceptions(struct ndpi_detection_module_struct *ndpi_str,
       /* Check host exception */
       ndpi_check_hostname_risk_exception(ndpi_str, core, host);
 
-      if(core->risk_mask == 0) {
+      if(ndpi_risk_bitmap_is_empty(&core->risk_mask)) {
 	u_int i;
 
 	/*
@@ -3853,7 +3854,7 @@ void ndpi_handle_risk_exceptions(struct ndpi_detection_module_struct *ndpi_str,
     core->ip_risk_mask_evaluated = 1;
   }
 
-  core->risk &= core->risk_mask;
+  ndpi_risk_bitmap_and(&core->risk, &core->risk_mask);
 }
 
 /* ******************************************************************** */
@@ -3868,19 +3869,15 @@ void ndpi_set_risk(struct ndpi_detection_module_struct *ndpi_str,
 
   /* Check if the risk is not yet set */
   if(!ndpi_isset_risk(core, r)) {
-    ndpi_risk v = 1ull << r;
-
     /* In case there is an exception set, take it into account */
-    if(core->host_risk_mask_evaluated)
-      v &= core->risk_mask;
-
-    // NDPI_SET_BIT(core->risk, (u_int32_t)r);
-    core->risk |= v;
+    if((!core->host_risk_mask_evaluated)
+       || ndpi_risk_bitmap_is_set(&core->risk_mask, r))
+      ndpi_risk_bitmap_set(&core->risk, r);
 
     /* Will be handled by ndpi_reconcile_protocols() */
     // ndpi_handle_risk_exceptions(ndpi_str, flow);
 
-    if(core->risk != 0 /* check if it has been masked */) {
+    if(!ndpi_risk_bitmap_is_empty(&core->risk) /* check if it has been masked */) {
       if(is_flowrisk_info_enabled(ndpi_str, r) &&
          risk_message != NULL) {
 	if(core->num_risk_infos < MAX_NUM_RISK_INFOS) {
@@ -3940,9 +3937,8 @@ void ndpi_unset_risk(struct ndpi_detection_module_struct *ndpi_str,
                      struct ndpi_flow_core_struct *core, ndpi_risk_enum r) {
   if(ndpi_isset_risk(core, r)) {
     u_int8_t i, j;
-    ndpi_risk v = 1ull << r;
 
-    core->risk &= ~v;
+    ndpi_risk_bitmap_clear(&core->risk, r);
 
     if(!is_flowrisk_info_enabled(ndpi_str, r))
       return;
@@ -3967,9 +3963,7 @@ void ndpi_unset_risk(struct ndpi_detection_module_struct *ndpi_str,
 /* ******************************************************************** */
 
 int ndpi_isset_risk(struct ndpi_flow_core_struct *core, ndpi_risk_enum r) {
-  ndpi_risk v = 1ull << r;
-
-  return(((core->risk & v) == v) ?  1 : 0);
+  return(ndpi_risk_bitmap_is_set(&core->risk, r));
 }
 
 /* ******************************************************************** */

@@ -395,10 +395,10 @@ char *reader_flow_risk_info(const struct ndpi_flow_info *flow, char *out, u_int 
 static void reader_flow_unset_risk(struct ndpi_flow_info *flow, ndpi_risk_enum r) {
   u_int8_t i, j;
 
-  if((flow->risk & (1ULL << r)) == 0)
+  if(!ndpi_risk_bitmap_is_set(&flow->risk, r))
     return;
 
-  flow->risk &= ~(1ULL << r);
+  ndpi_risk_bitmap_clear(&flow->risk, r);
 
   for(i = 0, j = 0; i < flow->num_risk_infos; i++) {
     if(flow->risk_messages[i].id == r) {
@@ -2246,17 +2246,6 @@ static struct ndpi_proto packet_processing(struct ndpi_workflow * workflow,
     flow->current_pkt_from_client_to_server = NDPI_IN_PKT_DIR_UNKNOWN; /* Unknown */
   }
 
-#if 0
-  if(flow->risk != 0) {
-    FILE *r = fopen("/tmp/e", "a");
-
-    if(r) {
-      fprintf(r, "->>> %u [%08X]\n", flow->risk, flow->risk);
-      fclose(r);
-    }
-  }
-#endif
-
   *flow_risk = flow->risk;
   *flow_ext = flow;
 
@@ -2457,7 +2446,7 @@ struct ndpi_proto ndpi_workflow_process_packet(struct ndpi_workflow * workflow,
   /* counters */
   u_int8_t vlan_packet = 0;
 
-  *flow_risk = 0 /* NDPI_NO_RISK */;
+  ndpi_risk_bitmap_reset(flow_risk);
   *flow = NULL;
 
   memset(&nproto, '\0', sizeof(nproto));
