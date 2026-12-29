@@ -323,6 +323,7 @@ AS_IF([test "x${with_enterprise}" != "x" && test "x${with_enterprise}" != "xno"]
   GIT_RELEASE="${GIT_RELEASE}-enterprise-${ENTERPRISE_TAG}"
   NDPI_ENTERPRISE_DEFINE="#define NDPI_ENTERPRISE 1"
   ADDITIONAL_INCS="${ADDITIONAL_INCS} -I${PWD}/../ndpi-pro/enterprise/src/include"
+  AC_DEFINE(HAVE_NDPI_ENTERPRISE, 1, [nDPI enterprise is present])
   AC_MSG_RESULT([Enterprise build, using ${ENTERPRISE_DIR}])
 ])
 AC_SUBST(ENTERPRISE_DIR)

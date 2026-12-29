@@ -1117,7 +1117,7 @@ void init_meshtastic_dissector(struct ndpi_detection_module_struct *ndpi_struct)
 void init_nebula_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_l2tp_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 
-#ifdef NDPI_ENTERPRISE
+#ifdef HAVE_NDPI_ENTERPRISE
 /* Protocols available only in the enterprise version: these functions are
    implemented in the enterprise sources */
 void ndpi_enterprise_init_protocol_defaults(struct ndpi_detection_module_struct *ndpi_str);
