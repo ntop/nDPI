@@ -1202,6 +1202,87 @@ u_char* ndpi_hex_decode(const u_char *src, size_t len, size_t *out_len) {
 
 /* ********************************** */
 
+void ndpi_risk_bitmap_reset(ndpi_risk *b) {
+  *b = 0;
+}
+
+/* ********************************** */
+
+void ndpi_risk_bitmap_set_all(ndpi_risk *b) {
+  *b = (ndpi_risk)-1;
+}
+
+/* ********************************** */
+
+static int is_valid_risk(ndpi_risk_enum r) {
+  /* The signedness of an enum depends on the compiler */
+  return((u_int32_t)r < NDPI_MAX_RISK);
+}
+
+/* ********************************** */
+
+void ndpi_risk_bitmap_set(ndpi_risk *b, ndpi_risk_enum r) {
+  if(is_valid_risk(r))
+    *b |= ((ndpi_risk)1) << r;
+}
+
+/* ********************************** */
+
+void ndpi_risk_bitmap_clear(ndpi_risk *b, ndpi_risk_enum r) {
+  if(is_valid_risk(r))
+    *b &= ~(((ndpi_risk)1) << r);
+}
+
+/* ********************************** */
+
+int ndpi_risk_bitmap_is_set(const ndpi_risk *b, ndpi_risk_enum r) {
+  return(is_valid_risk(r) && ((*b >> r) & 1));
+}
+
+/* ********************************** */
+
+int ndpi_risk_bitmap_is_empty(const ndpi_risk *b) {
+  return(*b == 0);
+}
+
+/* ********************************** */
+
+int ndpi_risk_bitmap_equal(const ndpi_risk *a, const ndpi_risk *b) {
+  return(*a == *b);
+}
+
+/* ********************************** */
+
+int ndpi_risk_bitmap_intersects(const ndpi_risk *a, const ndpi_risk *b) {
+  return((*a & *b) != 0);
+}
+
+/* ********************************** */
+
+void ndpi_risk_bitmap_or(ndpi_risk *dst, const ndpi_risk *src) {
+  *dst |= *src;
+}
+
+/* ********************************** */
+
+void ndpi_risk_bitmap_and(ndpi_risk *dst, const ndpi_risk *src) {
+  *dst &= *src;
+}
+
+/* ********************************** */
+
+u_int64_t ndpi_risk_bitmap_get_u64(const ndpi_risk *b) {
+  return(*b);
+}
+
+/* ********************************** */
+
+void ndpi_risk_bitmap_set_u64(ndpi_risk *b, u_int64_t v) {
+  *b = v;
+}
+
+/* ********************************** */
+
 void ndpi_serialize_risk(ndpi_serializer *serializer,
                          ndpi_risk risk) {
   u_int32_t i;
