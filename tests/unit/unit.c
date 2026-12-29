@@ -560,7 +560,7 @@ int serializeProtoUnitTest(void)
     assert(ndpi_init_serializer(&serializer, fmt) != -1);
 
     ndpi_protocol ndpi_proto;
-    ndpi_risk risks = 0;
+    ndpi_risk risks;
 
     ndpi_proto.proto.master_protocol = NDPI_PROTOCOL_TLS,
       ndpi_proto.proto.app_protocol = NDPI_PROTOCOL_FACEBOOK,
@@ -568,10 +568,11 @@ int serializeProtoUnitTest(void)
       ndpi_proto.category = NDPI_PROTOCOL_CATEGORY_SOCIAL_NETWORK,
       ndpi_proto.breed = NDPI_PROTOCOL_FUN;
        
-    NDPI_SET_BIT(risks, NDPI_MALFORMED_PACKET);
-    NDPI_SET_BIT(risks, NDPI_TLS_WEAK_CIPHER);
-    NDPI_SET_BIT(risks, NDPI_TLS_OBSOLETE_VERSION);
-    NDPI_SET_BIT(risks, NDPI_TLS_SELFSIGNED_CERTIFICATE);
+    ndpi_risk_bitmap_reset(&risks);
+    ndpi_risk_bitmap_set(&risks, NDPI_MALFORMED_PACKET);
+    ndpi_risk_bitmap_set(&risks, NDPI_TLS_WEAK_CIPHER);
+    ndpi_risk_bitmap_set(&risks, NDPI_TLS_OBSOLETE_VERSION);
+    ndpi_risk_bitmap_set(&risks, NDPI_TLS_SELFSIGNED_CERTIFICATE);
     ndpi_serialize_proto(ndpi_info_mod, &serializer, NDPI_CONFIDENCE_DPI, ndpi_proto);
     ndpi_serialize_risk(&serializer, risks);
     assert(ndpi_serialize_string_float(&serializer,  "float", FLT_MAX, "%f") != -1);

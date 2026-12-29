@@ -44,6 +44,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   char buf_stack[16];
   u_int64_t cat_userdata = 0;
   u_int16_t unused1, unused2;
+  ndpi_risk risk_bitmap;
   ndpi_master_app_protocol proto1, proto2;
 
   if(fuzzed_data.ConsumeBool())
@@ -218,9 +219,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     ndpi_get_config(ndpi_info_mod, NULL, "lru.stun.ttl", cfg_value, sizeof(cfg_value));
   }
 
+  ndpi_risk_bitmap_set_u64(&risk_bitmap, fuzzed_data.ConsumeIntegral<u_int64_t>());
   ndpi_add_host_risk_mask(ndpi_info_mod,
                           (char *)fuzzed_data.ConsumeBytesAsString(32).c_str(),
-                          static_cast<ndpi_risk>(fuzzed_data.ConsumeIntegral<u_int64_t>()));
+                          risk_bitmap);
 
   ret = ndpi_finalize_initialization(ndpi_info_mod);
   if(ret != 0) {
@@ -312,9 +314,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   ndpi_risk2code(static_cast<ndpi_risk_enum>(fuzzed_data.ConsumeIntegral<u_int64_t>()));
   ndpi_code2risk(ndpi_risk2code(static_cast<ndpi_risk_enum>(fuzzed_data.ConsumeIntegralInRange(0, NDPI_MAX_RISK + 1))));
   u_int16_t client_score, server_score;
-  ndpi_risk2score(static_cast<ndpi_risk_enum>(fuzzed_data.ConsumeIntegralInRange(0, NDPI_MAX_RISK + 1)), &client_score, &server_score);
+  ndpi_risk_bitmap_reset(&risk_bitmap);
+  ndpi_risk_bitmap_set(&risk_bitmap, static_cast<ndpi_risk_enum>(fuzzed_data.ConsumeIntegralInRange(0, NDPI_MAX_RISK + 1)));
+  ndpi_risk2score(risk_bitmap, &client_score, &server_score);
   ndpi_severity2str(static_cast<ndpi_risk_severity>(fuzzed_data.ConsumeIntegral<u_int8_t>()));
-  ndpi_risk2score(static_cast<ndpi_risk_enum>(fuzzed_data.ConsumeIntegral<u_int64_t>()), &unused1, &unused2);
+  ndpi_risk_bitmap_set_u64(&risk_bitmap, fuzzed_data.ConsumeIntegral<u_int64_t>());
+  ndpi_risk2score(risk_bitmap, &unused1, &unused2);
   ndpi_http_method2str(static_cast<ndpi_http_method>(fuzzed_data.ConsumeIntegral<u_int8_t>()));
   ndpi_confidence_get_name(static_cast<ndpi_confidence_t>(fuzzed_data.ConsumeIntegral<u_int8_t>()));
   ndpi_fpc_confidence_get_name(static_cast<ndpi_fpc_confidence_t>(fuzzed_data.ConsumeIntegral<u_int8_t>()));
