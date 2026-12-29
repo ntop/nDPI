@@ -5181,6 +5181,7 @@ void ndpi_exit_detection_module(struct ndpi_detection_module_struct *ndpi_str) {
     if(ndpi_str->protocols)    ndpi_ptree_destroy(ndpi_str->protocols);
     if(ndpi_str->ip_risk_mask) ndpi_ptree_destroy(ndpi_str->ip_risk_mask);
     if(ndpi_str->ip_risk)      ndpi_ptree_destroy(ndpi_str->ip_risk);
+    if(ndpi_str->risk_masks)   ndpi_free(ndpi_str->risk_masks);
 
     if(ndpi_str->udpRoot != NULL) ndpi_tdestroy(ndpi_str->udpRoot, ndpi_free);
     if(ndpi_str->tcpRoot != NULL) ndpi_tdestroy(ndpi_str->tcpRoot, ndpi_free);
@@ -5421,14 +5422,43 @@ char *strsep(char **sp, char *sep) {
 
 /* ******************************************************************** */
 
+/* Return the index of the mask in ndpi_str->risk_masks (adding it, if missing), -1 on error */
+static int64_t get_risk_mask_index(struct ndpi_detection_module_struct *ndpi_str,
+				   const ndpi_risk *mask) {
+  ndpi_risk *masks;
+  u_int32_t i;
+
+  for(i = 0; i < ndpi_str->num_risk_masks; i++) {
+    if(ndpi_risk_bitmap_equal(&ndpi_str->risk_masks[i], mask))
+      return(i);
+  }
+
+  masks = (ndpi_risk *)ndpi_realloc(ndpi_str->risk_masks,
+				    (ndpi_str->num_risk_masks + 1) * sizeof(ndpi_risk));
+  if(!masks)
+    return(-1);
+
+  masks[ndpi_str->num_risk_masks] = *mask;
+  ndpi_str->risk_masks = masks;
+
+  return(ndpi_str->num_risk_masks++);
+}
+
+/* ******************************************************************** */
+
 int ndpi_add_ip_risk_mask(struct ndpi_detection_module_struct *ndpi_str,
 			  char *ip, ndpi_risk mask) {
   char *cidr, *saveptr, *addr = strtok_r(ip, "/", &saveptr);
   int is_ipv6 = 0;
+  int64_t mask_index;
   ndpi_patricia_node_t *node = NULL;
 
   if(!addr || strlen(addr) == 0)
     return(-2);
+
+  mask_index = get_risk_mask_index(ndpi_str, &mask);
+  if(mask_index < 0)
+    return(-1);
 
   if(ip[0] == '[') {
     is_ipv6 = 1;
@@ -5457,7 +5487,7 @@ int ndpi_add_ip_risk_mask(struct ndpi_detection_module_struct *ndpi_str,
   }
 
   if(node) {
-    node->value.u.uv64 = (u_int64_t)mask;
+    node->value.u.uv64 = (u_int64_t)mask_index;
     return(0);
   }
   return(-1);
@@ -5471,6 +5501,7 @@ int ndpi_add_host_risk_mask(struct ndpi_detection_module_struct *ndpi_str,
   AC_ERROR_t rc;
   u_int len;
   char *host_dup = NULL;
+  int64_t mask_index;
 
   if((ndpi_str == NULL) || (ndpi_str->host_risk_mask_automa.ac_automa == NULL) || (host == NULL))
     return(-2);
@@ -5491,6 +5522,10 @@ int ndpi_add_host_risk_mask(struct ndpi_detection_module_struct *ndpi_str,
     break;
   }
 
+  mask_index = get_risk_mask_index(ndpi_str, &mask);
+  if(mask_index < 0)
+    return(-1);
+
   host_dup = ndpi_strdup(host);
   if(!host_dup)
     return(-1);
@@ -5501,7 +5536,7 @@ int ndpi_add_host_risk_mask(struct ndpi_detection_module_struct *ndpi_str,
 
   ac_pattern.astring      = host_dup;
   ac_pattern.length       = len;
-  ac_pattern.rep.number64 = (ndpi_risk)mask;
+  ac_pattern.rep.number64 = (u_int64_t)mask_index;
   ac_pattern.rep.level    = ndpi_domain_level(host);
   ac_pattern.rep.at_end   = 0;
   ac_pattern.rep.dot      = memchr(host,'.',len) != NULL;

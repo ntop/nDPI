@@ -2428,6 +2428,133 @@ static void riskBitmapUnitTest(void) {
 
 /* *********************************************** */
 
+static void riskScoreSerializationUnitTest(void) {
+  int i;
+
+  /* The serialized score is the one of the risk */
+  for(i = 1 /* Skip no risk */; i < NDPI_MAX_RISK; i++) {
+    ndpi_serializer serializer;
+    u_int16_t score, client_score, server_score;
+    u_int32_t buffer_len = 0;
+    char expected[128], *buffer;
+    ndpi_risk risk;
+
+    ndpi_risk_bitmap_reset(&risk);
+    ndpi_risk_bitmap_set(&risk, (ndpi_risk_enum)i);
+    score = ndpi_risk2score(risk, &client_score, &server_score);
+    snprintf(expected, sizeof(expected),
+	     "\"risk_score\": {\"total\":%u,\"client\":%u,\"server\":%u}",
+	     score, client_score, server_score);
+
+    assert(ndpi_init_serializer(&serializer, ndpi_serialization_format_json) == 0);
+    ndpi_serialize_risk_score(&serializer, (ndpi_risk_enum)i);
+    buffer = ndpi_serializer_get_buffer(&serializer, &buffer_len);
+    assert(buffer != NULL && strstr(buffer, expected) != NULL);
+    ndpi_term_serializer(&serializer);
+  }
+}
+
+/* *********************************************** */
+
+/* Set all the risks on a flow and return the ones left by the exceptions */
+static ndpi_risk applyRiskExceptions(struct ndpi_detection_module_struct *ndpi_str,
+				     const char *client, const char *server, char *host) {
+  struct ndpi_flow_struct *flow = (struct ndpi_flow_struct *)ndpi_calloc(1, sizeof(*flow));
+  ndpi_risk risk;
+
+  assert(flow != NULL);
+
+  if(strchr(client, ':')) {
+    flow->core.is_ipv6 = 1;
+    assert(inet_pton(AF_INET6, client, &flow->core.c_address.v6) == 1);
+    assert(inet_pton(AF_INET6, server, &flow->core.s_address.v6) == 1);
+  } else {
+    assert(inet_pton(AF_INET, client, &flow->core.c_address.v4) == 1);
+    assert(inet_pton(AF_INET, server, &flow->core.s_address.v4) == 1);
+  }
+
+  flow->core.host_server_name = host;
+  ndpi_risk_bitmap_set_all(&flow->core.risk);
+  ndpi_handle_risk_exceptions(ndpi_str, &flow->core);
+  risk = flow->core.risk;
+
+  ndpi_free(flow);
+
+  return(risk);
+}
+
+/* *********************************************** */
+
+static void riskExceptionsUnitTest(void) {
+  struct ndpi_detection_module_struct *ndpi_str = ndpi_init_detection_module(NULL, NDPI_LICENSE_NOT_FOR_PROFIT_LGPL);
+  ndpi_risk all, none, no_xss, no_dga, no_xss_dga, risk;
+  char net[] = "192.168.1.0/24", ip[] = "192.168.1.1", ip2[] = "10.0.0.1", ip3[] = "192.168.1.3";
+  char net6[] = "[fe80::]/64", host[] = "masked.test", host2[] = "dga.test";
+  char www_host[] = "www.masked.test", www_host2[] = "www.dga.test", other_host[] = "www.other.test";
+  ndpi_risk_params param;
+  u_int32_t addr;
+
+  assert(ndpi_str != NULL);
+
+  ndpi_risk_bitmap_set_all(&all);
+  ndpi_risk_bitmap_reset(&none);
+  no_xss = all, ndpi_risk_bitmap_clear(&no_xss, NDPI_URL_POSSIBLE_XSS);
+  no_dga = all, ndpi_risk_bitmap_clear(&no_dga, NDPI_SUSPICIOUS_DGA_DOMAIN);
+  no_xss_dga = no_xss, ndpi_risk_bitmap_and(&no_xss_dga, &no_dga);
+
+  assert(ndpi_add_ip_risk_mask(ndpi_str, net, no_xss) == 0);
+  assert(ndpi_add_ip_risk_mask(ndpi_str, ip, none) == 0);
+  assert(ndpi_add_ip_risk_mask(ndpi_str, ip2, no_dga) == 0);
+  assert(ndpi_add_ip_risk_mask(ndpi_str, ip3, all) == 0); /* No exceptions for this host of the network */
+  assert(ndpi_add_ip_risk_mask(ndpi_str, net6, no_xss) == 0);
+  assert(ndpi_add_host_risk_mask(ndpi_str, host, none) == 0);
+  assert(ndpi_add_host_risk_mask(ndpi_str, host2, no_dga) == 0);
+  assert(ndpi_finalize_initialization(ndpi_str) == 0);
+
+  /* No exceptions */
+  risk = applyRiskExceptions(ndpi_str, "1.1.1.1", "2.2.2.2", other_host);
+  assert(ndpi_risk_bitmap_equal(&risk, &all));
+
+  /* IP addresses: client, server, both, the most specific one */
+  risk = applyRiskExceptions(ndpi_str, "192.168.1.2", "2.2.2.2", NULL);
+  assert(ndpi_risk_bitmap_equal(&risk, &no_xss));
+  risk = applyRiskExceptions(ndpi_str, "1.1.1.1", "192.168.1.2", NULL);
+  assert(ndpi_risk_bitmap_equal(&risk, &no_xss));
+  risk = applyRiskExceptions(ndpi_str, "192.168.1.2", "10.0.0.1", NULL);
+  assert(ndpi_risk_bitmap_equal(&risk, &no_xss_dga));
+  risk = applyRiskExceptions(ndpi_str, "192.168.1.1", "2.2.2.2", NULL);
+  assert(ndpi_risk_bitmap_is_empty(&risk));
+  risk = applyRiskExceptions(ndpi_str, "192.168.1.3", "2.2.2.2", NULL);
+  assert(ndpi_risk_bitmap_equal(&risk, &all));
+  risk = applyRiskExceptions(ndpi_str, "fe80::1", "2001:db8::1", NULL);
+  assert(ndpi_risk_bitmap_equal(&risk, &no_xss));
+
+  /* Hostnames, also together with the IP addresses */
+  risk = applyRiskExceptions(ndpi_str, "1.1.1.1", "2.2.2.2", www_host);
+  assert(ndpi_risk_bitmap_is_empty(&risk));
+  risk = applyRiskExceptions(ndpi_str, "1.1.1.1", "2.2.2.2", www_host2);
+  assert(ndpi_risk_bitmap_equal(&risk, &no_dga));
+  risk = applyRiskExceptions(ndpi_str, "192.168.1.2", "2.2.2.2", www_host2);
+  assert(ndpi_risk_bitmap_equal(&risk, &no_xss_dga));
+
+  /* Exceptions checked by the applications */
+  param.id = NDPI_PARAM_HOSTNAME, param.value = www_host;
+  assert(ndpi_check_flow_risk_exceptions(ndpi_str, 1, &param) == 1);
+  param.value = other_host;
+  assert(ndpi_check_flow_risk_exceptions(ndpi_str, 1, &param) == 0);
+  param.id = NDPI_PARAM_HOST_IPV4, param.value = &addr;
+  addr = inet_addr("192.168.1.2");
+  assert(ndpi_check_flow_risk_exceptions(ndpi_str, 1, &param) == 1);
+  addr = inet_addr("192.168.1.3");
+  assert(ndpi_check_flow_risk_exceptions(ndpi_str, 1, &param) == 0);
+  addr = inet_addr("1.1.1.1");
+  assert(ndpi_check_flow_risk_exceptions(ndpi_str, 1, &param) == 0);
+
+  ndpi_exit_detection_module(ndpi_str);
+}
+
+/* *********************************************** */
+
 static void cryptoUnitTest(void) {
   /* ndpi_md5: known hash for empty string */
   {
@@ -2737,6 +2864,8 @@ void run_unit_tests() {
   bitmap64FuseUnitTest();
   riskUtilsUnitTest();
   riskBitmapUnitTest();
+  riskScoreSerializationUnitTest();
+  riskExceptionsUnitTest();
   cryptoUnitTest();
   hexDecodeUnitTest();
   tlsBlocksUnitTest();
