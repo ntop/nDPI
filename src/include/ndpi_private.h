@@ -404,6 +404,11 @@ struct ndpi_detection_module_struct {
 
   /* *** If you add a new Patricia tree, please update ptree_type above! *** */
 
+  /* Distinct masks used by ip_risk_mask and host_risk_mask_automa, that store
+     only the index in this array */
+  ndpi_risk *risk_masks;
+  u_int32_t num_risk_masks;
+
   struct {
     ndpi_domain_classify *sc_hostnames, *sc_hostnames_shadow;
     void *ipAddresses, *ipAddresses_shadow; /* Patricia */

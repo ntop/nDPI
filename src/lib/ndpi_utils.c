@@ -3664,13 +3664,14 @@ int ndpi_get_hash_stats(struct ndpi_detection_module_struct *ndpi_struct,
 
 /* ********************************************************************************* */
 
-static u_int64_t ndpi_host_ip_risk_ptree_match(struct ndpi_detection_module_struct *ndpi_str,
-					       struct in_addr *pin /* network byte order */) {
+/* Return the risk mask of the address, NULL if there is no mask */
+static const ndpi_risk *ndpi_host_ip_risk_ptree_match(struct ndpi_detection_module_struct *ndpi_str,
+						      struct in_addr *pin /* network byte order */) {
   ndpi_prefix_t prefix;
   ndpi_patricia_node_t *node;
 
   if(!ndpi_str->ip_risk_mask)
-    return((u_int64_t)-1);
+    return(NULL);
 
   /* Make sure all in network byte order otherwise compares wont work */
   ndpi_fill_prefix_v4(&prefix, pin, 32,
@@ -3678,20 +3679,20 @@ static u_int64_t ndpi_host_ip_risk_ptree_match(struct ndpi_detection_module_stru
   node = ndpi_patricia_search_best(ndpi_str->ip_risk_mask->v4, &prefix);
 
   if(node)
-    return(node->value.u.uv64);
+    return(&ndpi_str->risk_masks[node->value.u.uv64]);
   else
-    return((u_int64_t)-1);
+    return(NULL);
 }
 
 /* ********************************************************************************* */
 
-static u_int64_t ndpi_host_ip_risk_ptree_match6(struct ndpi_detection_module_struct *ndpi_str,
-					        struct in6_addr *pin6) {
+static const ndpi_risk *ndpi_host_ip_risk_ptree_match6(struct ndpi_detection_module_struct *ndpi_str,
+						       struct in6_addr *pin6) {
   ndpi_prefix_t prefix;
   ndpi_patricia_node_t *node;
 
   if(!ndpi_str->ip_risk_mask)
-    return((u_int64_t)-1);
+    return(NULL);
 
   /* Make sure all in network byte order otherwise compares wont work */
   ndpi_fill_prefix_v6(&prefix, pin6, 128,
@@ -3699,9 +3700,9 @@ static u_int64_t ndpi_host_ip_risk_ptree_match6(struct ndpi_detection_module_str
   node = ndpi_patricia_search_best(ndpi_str->ip_risk_mask->v6, &prefix);
 
   if(node)
-    return(node->value.u.uv64);
+    return(&ndpi_str->risk_masks[node->value.u.uv64]);
   else
-    return((u_int64_t)-1);
+    return(NULL);
 }
 
 /* ********************************************************************************* */
@@ -3744,7 +3745,7 @@ static u_int8_t ndpi_check_hostname_risk_exception(struct ndpi_detection_module_
       ac_input_text.option = 0;
 
       if(ac_automata_search(automa->ac_automa, &ac_input_text, &match) > 0) {
-	if(core) core->risk_mask &= match.number64;
+	if(core) ndpi_risk_bitmap_and(&core->risk_mask, &ndpi_str->risk_masks[match.number64]);
 	ret = 1;
       }
     }
@@ -3755,19 +3756,34 @@ static u_int8_t ndpi_check_hostname_risk_exception(struct ndpi_detection_module_
 
 /* ********************************************************************************* */
 
+/* Return 1 if the mask excludes some risks, 0 otherwise */
+static u_int8_t ndpi_apply_risk_mask(struct ndpi_flow_core_struct *core,
+				     const ndpi_risk *mask) {
+  ndpi_risk all;
+
+  if(mask == NULL)
+    return(0);
+
+  if(core) ndpi_risk_bitmap_and(&core->risk_mask, mask);
+
+  ndpi_risk_bitmap_set_all(&all);
+
+  return(!ndpi_risk_bitmap_equal(mask, &all));
+}
+
+/* ********************************************************************************* */
+
 /* Check host exception */
 static u_int8_t ndpi_check_ipv4_exception(struct ndpi_detection_module_struct *ndpi_str,
 					  struct ndpi_flow_core_struct *core,
 					  u_int32_t addr) {
   struct in_addr pin;
-  u_int64_t r;
+  const ndpi_risk *mask;
 
   pin.s_addr = addr;
-  r = ndpi_host_ip_risk_ptree_match(ndpi_str, &pin);
+  mask = ndpi_host_ip_risk_ptree_match(ndpi_str, &pin);
 
-  if(core) core->risk_mask &= r;
-
-  return((r != (u_int64_t)-1) ? 1 : 0);
+  return(ndpi_apply_risk_mask(core, mask));
 }
 
 /* ********************************************************************************* */
@@ -3775,13 +3791,11 @@ static u_int8_t ndpi_check_ipv4_exception(struct ndpi_detection_module_struct *n
 static u_int8_t ndpi_check_ipv6_exception(struct ndpi_detection_module_struct *ndpi_str,
 					  struct ndpi_flow_core_struct *core,
 					  struct in6_addr *addr) {
-  u_int64_t r;
+  const ndpi_risk *mask;
 
-  r = ndpi_host_ip_risk_ptree_match6(ndpi_str, addr);
+  mask = ndpi_host_ip_risk_ptree_match6(ndpi_str, addr);
 
-  if(core) core->risk_mask &= r;
-
-  return((r != (u_int64_t)-1) ? 1 : 0);
+  return(ndpi_apply_risk_mask(core, mask));
 }
 
 /* ********************************************************************************* */
