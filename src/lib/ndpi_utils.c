@@ -1264,13 +1264,16 @@ void ndpi_serialize_risk_from_flow(ndpi_serializer *serializer,
 void ndpi_serialize_risk_score(ndpi_serializer *serializer,
                                ndpi_risk_enum risk) {
   u_int16_t rs, rs_client = 0, rs_server = 0;
+  ndpi_risk risk_bitmap = 0;
 
-  if(risk == NDPI_NO_RISK) {
+  if(risk == NDPI_NO_RISK || risk >= NDPI_MAX_RISK) {
     return;
   }
 
+  NDPI_SET_BIT(risk_bitmap, risk);
+
   ndpi_serialize_start_of_block(serializer, "risk_score");
-  rs = ndpi_risk2score(risk, &rs_client, &rs_server);
+  rs = ndpi_risk2score(risk_bitmap, &rs_client, &rs_server);
   ndpi_serialize_string_uint32(serializer, "total", rs);
   ndpi_serialize_string_uint32(serializer, "client", rs_client);
   ndpi_serialize_string_uint32(serializer, "server", rs_server);
