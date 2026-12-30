@@ -29,6 +29,11 @@
 /* Enterprise build (configure --with-enterprise) */
 @NDPI_ENTERPRISE_DEFINE@
 
+/* Also in ndpi_config.h, but the applications might not include it */
+#if defined(NDPI_ENTERPRISE) && !defined(HAVE_NDPI_ENTERPRISE)
+#define HAVE_NDPI_ENTERPRISE 1
+#endif
+
 /*
   gcc -E -dM - < /dev/null |grep ENDIAN
 */

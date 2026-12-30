@@ -56,19 +56,17 @@ NM                   = @NDPI_NM@
 #
 # Enterprise build (note that objects are all built in this directory)
 #
-# The public headers of the enterprise version (DIR/src/include/*.h, used by the
-# applications too) are copied into src/include/enterprise in the build directory:
-# this way they are found with the same include paths of the public headers.
-# The internal ones (DIR/src/lib/*.h) are used only to build the library
+# The headers of the enterprise version (DIR/src/include/*.h) are used from there
+# and they are installed with the public ones, but *_private.h: as ndpi_private.h,
+# they are used only to build the library
 #
 ENTERPRISE_DIR = @ENTERPRISE_DIR@
-ENT_INC_COPY_DIR = $(top_builddir)/src/include/enterprise
 ifneq ($(ENTERPRISE_DIR),)
 ENT_SRCDIR := $(ENTERPRISE_DIR)/src/lib
 ENT_INCDIR := $(ENTERPRISE_DIR)/src/include
 ENT_HEADERS := $(wildcard $(ENT_INCDIR)/*.h)
-# Internal enterprise headers with the same name of a public one
-ENT_BAD_H := $(strip $(foreach f,$(wildcard $(ENT_SRCDIR)/*.h),$(if $(wildcard $(srcdir)/$(notdir $(f)) $(srcdir)/protocols/$(notdir $(f)) $(top_srcdir)/src/include/$(notdir $(f))),$(f))))
+# Enterprise headers with the same name of a public one
+ENT_BAD_H := $(strip $(foreach f,$(ENT_HEADERS) $(wildcard $(ENT_SRCDIR)/*.h),$(if $(wildcard $(srcdir)/$(notdir $(f)) $(srcdir)/protocols/$(notdir $(f)) $(top_srcdir)/src/include/$(notdir $(f))),$(f))))
 ifneq ($(ENT_BAD_H),)
 $(error Enterprise headers with the same name of a public file: $(ENT_BAD_H))
 endif
@@ -199,9 +197,9 @@ distdir:
 	dst=`cd '$(distdir)' && pwd` && cd '$(srcdir)' && \
 	find . -type d | xargs -I'{}' mkdir -p "$$dst/{}"
 	dst=`cd '$(distdir)/../include' && pwd` && cd '$(top_srcdir)/src/include' && \
-	find . -path ./enterprise -prune -o -type f -name '*.h' \
+	find . -type f -name '*.h' \
 		-a '!' -name 'ndpi_config.h' \
-		-a '!' -name 'ndpi_define.h' -print | xargs -I'{}' cp '{}' "$$dst/{}"
+		-a '!' -name 'ndpi_define.h' | xargs -I'{}' cp '{}' "$$dst/{}"
 	dst=`cd '$(distdir)' && pwd` && cd '$(srcdir)' && \
 	find . -type f -name '*.c' \
 		-o -name '*.cc' \
@@ -210,7 +208,6 @@ distdir:
 
 distclean: clean
 	$(RM) Makefile
-	$(RM) -r $(ENT_INC_COPY_DIR)
 
 check:
 	true # nothing to do here
@@ -232,6 +229,5 @@ endif
 	cp $(top_builddir)/src/include/ndpi_config.h $(DESTDIR)@includedir@/ndpi/
 	cp $(top_builddir)/src/include/ndpi_define.h $(DESTDIR)@includedir@/ndpi/
 ifneq ($(ENTERPRISE_DIR),)
-	@MKDIR_P@ $(DESTDIR)@includedir@/ndpi/enterprise
-	cp $(ENT_INC_COPY_DIR)/*.h $(DESTDIR)@includedir@/ndpi/enterprise/
+	cp $(filter-out %_private.h,$(ENT_HEADERS)) $(DESTDIR)@includedir@/ndpi/
 endif
