@@ -2475,7 +2475,7 @@ static void ndpi_compute_ja4(struct ndpi_detection_module_struct *ndpi_struct,
 			     u_int32_t quic_version,
 			     union ndpi_ja_info *ja) {
   u_int8_t tmp_str[JA_STR_LEN], tmp_ndpi_str[512];
-  u_int tmp_str_len, tmp_ndpi_str_len = 0, num_extn, num_ephemeral_extn;
+  u_int tmp_str_len, tmp_ndpi_str_len = 0, num_extn, num_ephemeral_extn, num_sigalgs;
   u_int8_t sha_hash[NDPI_SHA256_BLOCK_SIZE];
   u_int16_t ja_str_len, i, ja_offset;
   int rc;
@@ -2610,14 +2610,19 @@ static void ndpi_compute_ja4(struct ndpi_detection_module_struct *ndpi_struct,
     }
   }
 
-  for(i=0; i<ja->client.num_signature_algorithms; i++) {
+  for(i=0, num_sigalgs=0; i<ja->client.num_signature_algorithms; i++) {
+    if(ndpi_is_grease_value(ja->client.signature_algorithm[i])) /* Skip GREASE */
+      continue;
+
     rc = ndpi_snprintf((char *)&tmp_str[tmp_str_len], JA_STR_LEN-tmp_str_len, "%s%04x",
-		       (i > 0) ? "," : "_", ja->client.signature_algorithm[i]);
+		       (num_sigalgs > 0) ? "," : "_", ja->client.signature_algorithm[i]);
     if((rc > 0) && (tmp_str_len + rc < JA_STR_LEN)) tmp_str_len += rc; else break;
 
     rc = ndpi_snprintf((char *)&tmp_ndpi_str[tmp_ndpi_str_len], sizeof(tmp_ndpi_str)-tmp_ndpi_str_len, "%s%04x",
-		       (i > 0) ? "," : "_", ja->client.signature_algorithm[i]);
+		       (num_sigalgs > 0) ? "," : "_", ja->client.signature_algorithm[i]);
     if((rc > 0) && (tmp_ndpi_str_len + rc < sizeof(tmp_ndpi_str))) tmp_ndpi_str_len += rc; else break;
+
+    num_sigalgs++;
   }
 
 #ifdef DEBUG_JA
