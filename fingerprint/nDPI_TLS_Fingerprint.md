@@ -158,13 +158,13 @@ The algorithm operates on a parsed ClientHello structure exposing, in on-wire or
 
 ### 6.2 Step 1 — GREASE Filtering
 
-For any 16-bit value `v` (cipher suite, extension type, or supported group), `v` is a GREASE value iff:
+For any 16-bit value `v` (cipher suite, extension type, supported group, or signature algorithm), `v` is a GREASE value iff:
 
 ```
 (v mod 256) == floor(v / 256)   and   (v mod 256) in {0x0A, 0x1A, 0x2A, ..., 0xFA}
 ```
 
-equivalently, in bitwise form, `v` **MUST** be treated as GREASE iff `(v & 0x0F0F) == 0x0A0A`. All GREASE-valued ciphers, extension types, and supported-group codes **MUST** be removed from every list before any subsequent step.
+equivalently, in bitwise form, `v` **MUST** be treated as GREASE iff `(v & 0x0F0F) == 0x0A0A`. All GREASE-valued ciphers, extension types, supported-group codes, and signature algorithms **MUST** be removed from every list before any subsequent step.
 
 ### 6.3 Step 2 — Ephemeral Extension Exclusion (New in TLSFP)
 
@@ -212,7 +212,7 @@ ext_for_hash   = L' minus {SNI(0), ALPN(16)}     ; already GREASE- and
                                                    ; ephemeral-filtered from Step 2
 ext_sorted     = sort_numeric_ascending(ext_for_hash)
 ext_part       = join(hex(t, width=4) for t in ext_sorted, sep=",")
-sigalg_part    = join(hex(s, width=4) for s in signature_algorithms, sep=",")
+sigalg_part    = join(hex(s, width=4) for s in GREASE_filter(signature_algorithms), sep=",")
                  ; kept in ADVERTISED (unsorted) order, per JA4 precedent --
                  ; signature-algorithm order is itself a stack signature
 input_c        = ext_part || "_" || sigalg_part
