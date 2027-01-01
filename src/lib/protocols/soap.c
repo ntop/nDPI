@@ -28,6 +28,15 @@
 static void ndpi_int_soap_add_connection(struct ndpi_detection_module_struct *ndpi_struct,
                                          struct ndpi_flow_struct *flow)
 {
+  /* Do not override a more specific application already detected over HTTP
+     (i.e. SOAP is only the payload encoding of that application) */
+  if(flow->core.detected_protocol_stack[1] == NDPI_PROTOCOL_HTTP &&
+     flow->core.detected_protocol_stack[0] != NDPI_PROTOCOL_UNKNOWN &&
+     flow->core.detected_protocol_stack[0] != NDPI_PROTOCOL_HTTP) {
+    NDPI_EXCLUDE_DISSECTOR(ndpi_struct, flow);
+    return;
+  }
+
   NDPI_LOG_INFO(ndpi_struct, "found Soap\n");
   ndpi_set_detected_protocol_keeping_master(ndpi_struct, flow, NDPI_PROTOCOL_SOAP,
 					    NDPI_CONFIDENCE_DPI);

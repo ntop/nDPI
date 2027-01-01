@@ -1,5 +1,5 @@
 /*
- * resp.c
+ * redis.c
  *
  * Redis Serialization Protocol
  * 
@@ -26,17 +26,17 @@
 
 #include "ndpi_protocol_ids.h"
 
-#define NDPI_CURRENT_PROTO NDPI_PROTOCOL_RESP
+#define NDPI_CURRENT_PROTO NDPI_PROTOCOL_REDIS
 
 #include "ndpi_api.h"
 #include "ndpi_private.h"
 
-static void ndpi_search_resp(struct ndpi_detection_module_struct *ndpi_struct,
-                             struct ndpi_flow_struct *flow)
+static void ndpi_search_redis(struct ndpi_detection_module_struct *ndpi_struct,
+                              struct ndpi_flow_struct *flow)
 {
   struct ndpi_packet_struct const * const packet = &ndpi_struct->packet;
 
-  NDPI_LOG_DBG(ndpi_struct, "search RESP\n");
+  NDPI_LOG_DBG(ndpi_struct, "search REDIS\n");
   
   if (packet->payload_packet_len < 10)
     goto exclude;
@@ -60,8 +60,8 @@ static void ndpi_search_resp(struct ndpi_detection_module_struct *ndpi_struct,
   }
 
   if (memcmp(&packet->payload[offset], "\r\n", 2) == 0) {
-    NDPI_LOG_INFO(ndpi_struct, "found RESP\n");
-    ndpi_set_detected_protocol(ndpi_struct, &flow->core, NDPI_PROTOCOL_RESP,
+    NDPI_LOG_INFO(ndpi_struct, "found REDIS\n");
+    ndpi_set_detected_protocol(ndpi_struct, &flow->core, NDPI_PROTOCOL_REDIS,
                                NDPI_PROTOCOL_UNKNOWN, NDPI_CONFIDENCE_DPI);
   }
 
@@ -69,11 +69,11 @@ exclude:
   NDPI_EXCLUDE_DISSECTOR(ndpi_struct, flow);
 }
 
-void init_resp_dissector(struct ndpi_detection_module_struct *ndpi_struct)
+void init_redis_dissector(struct ndpi_detection_module_struct *ndpi_struct)
 {
-  ndpi_register_dissector("RESP", ndpi_struct,
-                     ndpi_search_resp,
+  ndpi_register_dissector("REDIS", ndpi_struct,
+                     ndpi_search_redis,
                      NDPI_SELECTION_BITMASK_PROTOCOL_V4_V6_TCP_WITH_PAYLOAD_WITHOUT_RETRANSMISSION,
                      DISSECTOR_LICENSE_LGPL,
-                     1, NDPI_PROTOCOL_RESP);
+                     1, NDPI_PROTOCOL_REDIS);
 }

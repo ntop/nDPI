@@ -323,7 +323,7 @@ inline int32_t binarySearch(const uint16_t *array, int32_t lenarray,
  * Galloping search
  * Assumes that array is sorted, has logarithmic complexity.
  * if the result is x, then if x = length, you have that all values in array
- * between pos and length are smaller than min. otherwise returns the first
+ * between pos and length are _smaller than min. otherwise returns the first
  * index x such that array[x] >= min.
  */
 static inline int32_t advanceUntil(const uint16_t *array, int32_t pos,
@@ -354,7 +354,7 @@ static inline int32_t advanceUntil(const uint16_t *array, int32_t pos,
         return length;
     }
 
-    // we know that the next-smallest span was too small
+    // we know that the next-_smallest span was too _small
     lower += (spansize >> 1);
 
     int32_t mid = 0;
@@ -429,22 +429,22 @@ int32_t intersect_vector16_cardinality(const uint16_t *__restrict__ A,
                                        const uint16_t *__restrict__ B,
                                        size_t s_b);
 
-/* Computes the intersection between one small and one large set of uint16_t.
+/* Computes the intersection between one _small and one large set of uint16_t.
  * Stores the result into buffer and return the number of elements. */
-int32_t intersect_skewed_uint16(const uint16_t *smallarray, size_t size_s,
+int32_t intersect_skewed_uint16(const uint16_t *_smallarray, size_t size_s,
                                 const uint16_t *largearray, size_t size_l,
                                 uint16_t *buffer);
 
-/* Computes the size of the intersection between one small and one large set of
+/* Computes the size of the intersection between one _small and one large set of
  * uint16_t. */
-int32_t intersect_skewed_uint16_cardinality(const uint16_t *smallarray,
+int32_t intersect_skewed_uint16_cardinality(const uint16_t *_smallarray,
                                             size_t size_s,
                                             const uint16_t *largearray,
                                             size_t size_l);
 
-/* Check whether the size of the intersection between one small and one large
+/* Check whether the size of the intersection between one _small and one large
  * set of uint16_t is non-zero. */
-bool intersect_skewed_uint16_nonempty(const uint16_t *smallarray, size_t size_s,
+bool intersect_skewed_uint16_nonempty(const uint16_t *_smallarray, size_t size_s,
                                       const uint16_t *largearray,
                                       size_t size_l);
 /**
@@ -1733,7 +1733,7 @@ static inline bool array_container_contains_range(const array_container_t *arr,
            (arr->array[start + range_count - 1] == re_included);
 }
 
-/* Returns the smallest value (assumes not empty) */
+/* Returns the _smallest value (assumes not empty) */
 inline uint16_t array_container_minimum(const array_container_t *arr) {
     if (arr->cardinality == 0) return 0;
     return arr->array[0];
@@ -1745,7 +1745,7 @@ inline uint16_t array_container_maximum(const array_container_t *arr) {
     return arr->array[arr->cardinality - 1];
 }
 
-/* Returns the number of values equal or smaller than x */
+/* Returns the number of values equal or _smaller than x */
 inline int array_container_rank(const array_container_t *arr, uint16_t x) {
     const int32_t idx = binarySearch(arr->array, arr->cardinality, x);
     const bool is_present = idx >= 0;
@@ -2343,13 +2343,13 @@ bool bitset_container_select(const bitset_container_t *container,
                              uint32_t *start_rank, uint32_t rank,
                              uint32_t *element);
 
-/* Returns the smallest value (assumes not empty) */
+/* Returns the _smallest value (assumes not empty) */
 uint16_t bitset_container_minimum(const bitset_container_t *container);
 
 /* Returns the largest value (assumes not empty) */
 uint16_t bitset_container_maximum(const bitset_container_t *container);
 
-/* Returns the number of values equal or smaller than x */
+/* Returns the number of values equal or _smaller than x */
 int bitset_container_rank(const bitset_container_t *container, uint16_t x);
 
 /* bulk version of bitset_container_rank(); return number of consumed elements
@@ -2923,7 +2923,7 @@ void run_container_andnot(const run_container_t *src_1,
 void run_container_offset(const run_container_t *c, container_t **loc,
                           container_t **hic, uint16_t offset);
 
-/* Returns the smallest value (assumes not empty) */
+/* Returns the _smallest value (assumes not empty) */
 inline uint16_t run_container_minimum(const run_container_t *run) {
     if (run->n_runs == 0) return 0;
     return run->runs[0].value;
@@ -2935,7 +2935,7 @@ inline uint16_t run_container_maximum(const run_container_t *run) {
     return run->runs[run->n_runs - 1].value + run->runs[run->n_runs - 1].length;
 }
 
-/* Returns the number of values equal or smaller than x */
+/* Returns the number of values equal or _smaller than x */
 int run_container_rank(const run_container_t *arr, uint16_t x);
 
 /* bulk version of run_container_rank(); return number of consumed elements */
@@ -3890,7 +3890,7 @@ bool array_array_container_lazy_xor(const array_container_t *src_1,
 
 /* Dst is a valid run container. (Can it be src_2? Let's say not.)
  * Leaves result as run container, even if other options are
- * smaller.
+ * _smaller.
  */
 
 void array_run_container_lazy_xor(const array_container_t *src_1,
@@ -4241,7 +4241,7 @@ static inline int container_shrink_to_fit(container_t *c, uint8_t type) {
  */
 /* initially always use a run container, even if an array might be
  * marginally
- * smaller */
+ * _smaller */
 static inline container_t *container_range_of_ones(uint32_t range_start,
                                                    uint32_t range_end,
                                                    uint8_t *result_type) {
@@ -6144,7 +6144,7 @@ static inline uint16_t container_minimum(const container_t *c, uint8_t type) {
     return false;
 }
 
-// number of values smaller or equal to x
+// number of values _smaller or equal to x
 static inline int container_rank(const container_t *c, uint8_t type,
                                  uint16_t x) {
     c = container_unwrap_shared(c, &type);
@@ -6402,7 +6402,7 @@ bool container_iterator_prev(const container_t *c, uint8_t typecode,
                              roaring_container_iterator_t *it, uint16_t *value);
 
 /**
- * Moves the iterator to the smallest entry that is greater than or equal to
+ * Moves the iterator to the _smallest entry that is greater than or equal to
  * `val`. Returns true and sets `value_out` if a value is present. `value_out`
  * should be initialized to a value.
  */
@@ -6608,7 +6608,7 @@ void ra_append_copy_range(roaring_array_t *ra, const roaring_array_t *sa,
 void ra_append_copies_until(roaring_array_t *ra, const roaring_array_t *sa,
                             uint16_t stopping_key, bool copy_on_write);
 
-/** appends from sa to ra, starting with the smallest key that is
+/** appends from sa to ra, starting with the _smallest key that is
  * is strictly greater than before_start
  */
 
@@ -7820,7 +7820,7 @@ CROARING_UNTARGET_AVX2
  * Assumes that array is sorted.
  * You have that array[*index1] >= target1, array[*index12] >= target2, ...
  * except when *index1 = n, in which case you know that all values in array are
- * smaller than target1, and so forth.
+ * _smaller than target1, and so forth.
  * It has logarithmic complexity.
  */
 static void binarySearch4(const uint16_t *array, int32_t n, uint16_t target1,
@@ -7851,7 +7851,7 @@ static void binarySearch4(const uint16_t *array, int32_t n, uint16_t target1,
  * Assumes that array is sorted.
  * You have that array[*index1] >= target1, array[*index12] >= target2.
  * except when *index1 = n, in which case you know that all values in array are
- * smaller than target1, and so forth.
+ * _smaller than target1, and so forth.
  * It has logarithmic complexity.
  */
 static void binarySearch2(const uint16_t *array, int32_t n, uint16_t target1,
@@ -7869,13 +7869,13 @@ static void binarySearch2(const uint16_t *array, int32_t n, uint16_t target1,
     *index2 = (int32_t)((*base2 < target2) + base2 - array);
 }
 
-/* Computes the intersection between one small and one large set of uint16_t.
+/* Computes the intersection between one _small and one large set of uint16_t.
  * Stores the result into buffer and return the number of elements.
- * Processes the small set in blocks of 4 values calling binarySearch4
+ * Processes the _small set in blocks of 4 values calling binarySearch4
  * and binarySearch2. This approach can be slightly superior to a conventional
  * galloping search in some instances.
  */
-int32_t intersect_skewed_uint16(const uint16_t *small, size_t size_s,
+int32_t intersect_skewed_uint16(const uint16_t *__small, size_t size_s,
                                 const uint16_t *large, size_t size_l,
                                 uint16_t *buffer) {
     size_t pos = 0, idx_l = 0, idx_s = 0;
@@ -7885,10 +7885,10 @@ int32_t intersect_skewed_uint16(const uint16_t *small, size_t size_s,
     }
     int32_t index1 = 0, index2 = 0, index3 = 0, index4 = 0;
     while ((idx_s + 4 <= size_s) && (idx_l < size_l)) {
-        uint16_t target1 = small[idx_s];
-        uint16_t target2 = small[idx_s + 1];
-        uint16_t target3 = small[idx_s + 2];
-        uint16_t target4 = small[idx_s + 3];
+        uint16_t target1 = __small[idx_s];
+        uint16_t target2 = __small[idx_s + 1];
+        uint16_t target3 = __small[idx_s + 2];
+        uint16_t target4 = __small[idx_s + 3];
         binarySearch4(large + idx_l, (int32_t)(size_l - idx_l), target1,
                       target2, target3, target4, &index1, &index2, &index3,
                       &index4);
@@ -7908,8 +7908,8 @@ int32_t intersect_skewed_uint16(const uint16_t *small, size_t size_s,
         idx_l += index4;
     }
     if ((idx_s + 2 <= size_s) && (idx_l < size_l)) {
-        uint16_t target1 = small[idx_s];
-        uint16_t target2 = small[idx_s + 1];
+        uint16_t target1 = __small[idx_s];
+        uint16_t target2 = __small[idx_s + 1];
         binarySearch2(large + idx_l, (int32_t)(size_l - idx_l), target1,
                       target2, &index1, &index2);
         if ((index1 + idx_l < size_l) && (large[idx_l + index1] == target1)) {
@@ -7922,7 +7922,7 @@ int32_t intersect_skewed_uint16(const uint16_t *small, size_t size_s,
         idx_l += index2;
     }
     if ((idx_s < size_s) && (idx_l < size_l)) {
-        uint16_t val_s = small[idx_s];
+        uint16_t val_s = __small[idx_s];
         int32_t index =
             binarySearch(large + idx_l, (int32_t)(size_l - idx_l), val_s);
         if (index >= 0) buffer[pos++] = val_s;
@@ -7931,7 +7931,7 @@ int32_t intersect_skewed_uint16(const uint16_t *small, size_t size_s,
 }
 
 // TODO: this could be accelerated, possibly, by using binarySearch4 as above.
-int32_t intersect_skewed_uint16_cardinality(const uint16_t *small,
+int32_t intersect_skewed_uint16_cardinality(const uint16_t *__small,
                                             size_t size_s,
                                             const uint16_t *large,
                                             size_t size_l) {
@@ -7941,7 +7941,7 @@ int32_t intersect_skewed_uint16_cardinality(const uint16_t *small,
         return 0;
     }
 
-    uint16_t val_l = large[idx_l], val_s = small[idx_s];
+    uint16_t val_l = large[idx_l], val_s = __small[idx_s];
 
     while (true) {
         if (val_l < val_s) {
@@ -7951,12 +7951,12 @@ int32_t intersect_skewed_uint16_cardinality(const uint16_t *small,
         } else if (val_s < val_l) {
             idx_s++;
             if (idx_s == size_s) break;
-            val_s = small[idx_s];
+            val_s = __small[idx_s];
         } else {
             pos++;
             idx_s++;
             if (idx_s == size_s) break;
-            val_s = small[idx_s];
+            val_s = __small[idx_s];
             idx_l = advanceUntil(large, (int32_t)idx_l, (int32_t)size_l, val_s);
             if (idx_l == size_l) break;
             val_l = large[idx_l];
@@ -7966,7 +7966,7 @@ int32_t intersect_skewed_uint16_cardinality(const uint16_t *small,
     return (int32_t)pos;
 }
 
-bool intersect_skewed_uint16_nonempty(const uint16_t *small, size_t size_s,
+bool intersect_skewed_uint16_nonempty(const uint16_t *_small, size_t size_s,
                                       const uint16_t *large, size_t size_l) {
     size_t idx_l = 0, idx_s = 0;
 
@@ -7974,7 +7974,7 @@ bool intersect_skewed_uint16_nonempty(const uint16_t *small, size_t size_s,
         return false;
     }
 
-    uint16_t val_l = large[idx_l], val_s = small[idx_s];
+    uint16_t val_l = large[idx_l], val_s = _small[idx_s];
 
     while (true) {
         if (val_l < val_s) {
@@ -7984,7 +7984,7 @@ bool intersect_skewed_uint16_nonempty(const uint16_t *small, size_t size_s,
         } else if (val_s < val_l) {
             idx_s++;
             if (idx_s == size_s) break;
-            val_s = small[idx_s];
+            val_s = _small[idx_s];
         } else {
             return true;
         }
@@ -8729,7 +8729,7 @@ uint32_t union_vector16(const uint16_t *__restrict__ array1, uint32_t length1,
     // we finish the rest off using a scalar algorithm
     // could be improved?
     //
-    // copy the small end on a tmp buffer
+    // copy the _small end on a tmp buffer
     uint32_t len = (uint32_t)(output - initoutput);
     uint16_t buffer[16];
     uint32_t leftoversize = store_unique(laststore, vecMax, buffer);
@@ -9005,7 +9005,7 @@ size_t fast_union_uint16(const uint16_t *set_1, size_t size_1,
                          uint16_t *buffer) {
 #if CROARING_IS_X64
     if (croaring_hardware_support() & ROARING_SUPPORTS_AVX2) {
-        // compute union with smallest array first
+        // compute union with _smallest array first
         if (size_1 < size_2) {
             return union_vector16(set_1, (uint32_t)size_1, set_2,
                                   (uint32_t)size_2, buffer);
@@ -9014,7 +9014,7 @@ size_t fast_union_uint16(const uint16_t *set_1, size_t size_1,
                                   (uint32_t)size_1, buffer);
         }
     } else {
-        // compute union with smallest array first
+        // compute union with _smallest array first
         if (size_1 < size_2) {
             return union_uint16(set_1, size_1, set_2, size_2, buffer);
         } else {
@@ -9022,7 +9022,7 @@ size_t fast_union_uint16(const uint16_t *set_1, size_t size_1,
         }
     }
 #else
-    // compute union with smallest array first
+    // compute union with _smallest array first
     if (size_1 < size_2) {
         return union_uint16(set_1, size_1, set_2, size_2, buffer);
     } else {
@@ -10401,7 +10401,7 @@ static art_indexed_child_t art_node_child_at(const art_node_t *node,
     }
 }
 
-// Returns the child with the smallest key equal to or greater than the
+// Returns the child with the _smallest key equal to or greater than the
 // given key chunk, NULL if called on a leaf or no such child was found.
 static art_indexed_child_t art_node_lower_bound(const art_node_t *node,
                                                 art_typecode_t typecode,
@@ -10816,7 +10816,7 @@ void art_node_printf(const art_t *art, art_ref_t ref, uint8_t depth) {
 /**
  * Moves the node at `ref` to the earliest free index before it (if any),
  * returns the new ref. Assumes `art->first_free[typecode]` points to the
- * smallest free index.
+ * _smallest free index.
  */
 static art_ref_t art_move_node_to_shrink(art_t *art, art_ref_t ref) {
     uint64_t idx = art_ref_index(ref);
@@ -11192,7 +11192,7 @@ static bool art_node_iterator_lower_bound(art_ref_t ref,
             art_compare_prefix(inner_node->prefix, 0, key, iterator->depth,
                                inner_node->prefix_size);
         if (prefix_comparison < 0) {
-            // Prefix so far has been equal, but we've found a smaller key.
+            // Prefix so far has been equal, but we've found a _smaller key.
             // Since we take the lower bound within each node, we can return
             // the next leaf.
             return art_iterator_up_and_move(iterator, true);
@@ -11207,7 +11207,7 @@ static bool art_node_iterator_lower_bound(art_ref_t ref,
         art_indexed_child_t indexed_child = art_node_lower_bound(
             (art_node_t *)inner_node, art_ref_typecode(ref), key_chunk);
         if (indexed_child.child == CROARING_ART_NULL_REF) {
-            // Only smaller keys among children.
+            // Only _smaller keys among children.
             return art_iterator_up_and_move(iterator, true);
         }
         if (indexed_child.key_chunk > key_chunk) {
@@ -11224,7 +11224,7 @@ static bool art_node_iterator_lower_bound(art_ref_t ref,
         // Leaf has an equal or larger key.
         return art_iterator_valid_loc(iterator, ref);
     }
-    // Leaf has an equal prefix, but the full key is smaller. Move to the
+    // Leaf has an equal prefix, but the full key is _smaller. Move to the
     // next leaf.
     return art_iterator_up_and_move(iterator, true);
 }
@@ -11267,7 +11267,7 @@ bool art_iterator_lower_bound(art_iterator_t *iterator,
     while (compare_result != 0) {
         if (!art_iterator_up(iterator)) {
             if (compare_result < 0) {
-                // Only smaller keys found.
+                // Only _smaller keys found.
                 return art_iterator_invalid_loc(iterator);
             } else {
                 return art_node_init_iterator(art_iterator_ref(iterator),
@@ -12894,7 +12894,7 @@ bool bitset_resize(bitset_t *bitset, size_t newarraysize, bool padwithzeroes) {
     if (newarraysize > SIZE_MAX / 64) {
         return false;
     }
-    size_t smallest =
+    size_t _smallest =
         newarraysize < bitset->arraysize ? newarraysize : bitset->arraysize;
     if (bitset->capacity < newarraysize) {
         uint64_t *newarray;
@@ -12912,9 +12912,9 @@ bool bitset_resize(bitset_t *bitset, size_t newarraysize, bool padwithzeroes) {
         bitset->capacity = newcapacity;
         bitset->array = newarray;
     }
-    if (padwithzeroes && (newarraysize > smallest))
-        memset(bitset->array + smallest, 0,
-               sizeof(uint64_t) * (newarraysize - smallest));
+    if (padwithzeroes && (newarraysize > _smallest))
+        memset(bitset->array + _smallest, 0,
+               sizeof(uint64_t) * (newarraysize - _smallest));
     bitset->arraysize = newarraysize;
     return true;  // success!
 }
@@ -14815,7 +14815,7 @@ bool bitset_container_validate(const bitset_container_t *v, const char **reason)
         return false;
     }
     if (v->cardinality <= DEFAULT_MAX_SIZE) {
-        *reason = "cardinality is too small for a bitmap container";
+        *reason = "cardinality is too _small for a bitmap container";
         return false;
     }
     // Attempt to forcibly load the first and last words, hopefully causing
@@ -14999,7 +14999,7 @@ bool bitset_container_select(const bitset_container_t *container, uint32_t *star
 }
 
 
-/* Returns the smallest value (assumes not empty) */
+/* Returns the _smallest value (assumes not empty) */
 uint16_t bitset_container_minimum(const bitset_container_t *container) {
   for (int32_t i = 0; i < BITSET_CONTAINER_SIZE_IN_WORDS; ++i ) {
     uint64_t w = container->words[i];
@@ -15023,7 +15023,7 @@ uint16_t bitset_container_maximum(const bitset_container_t *container) {
   return 0;
 }
 
-/* Returns the number of values equal or smaller than x */
+/* Returns the number of values equal or _smaller than x */
 int bitset_container_rank(const bitset_container_t *container, uint16_t x) {
   // credit: aqrit
   int sum = 0;
@@ -18068,7 +18068,7 @@ bool array_array_container_lazy_union(const array_container_t *src_1,
     //
     // We assume that operations involving bitset containers will be faster than
     // operations involving solely array containers, except maybe when array
-    // containers are small. Indeed, for example, it is cheap to compute the
+    // containers are _small. Indeed, for example, it is cheap to compute the
     // union between an array and a bitset container, generally more so than
     // between a large array and another array. So it is advantageous to favour
     // bitset containers during the computation. Of course, if we convert array
@@ -18105,7 +18105,7 @@ bool array_array_container_lazy_inplace_union(array_container_t *src_1,
     //
     // We assume that operations involving bitset containers will be faster than
     // operations involving solely array containers, except maybe when array
-    // containers are small. Indeed, for example, it is cheap to compute the
+    // containers are _small. Indeed, for example, it is cheap to compute the
     // union between an array and a bitset container, generally more so than
     // between a large array and another array. So it is advantageous to favour
     // bitset containers during the computation. Of course, if we convert array
@@ -18325,7 +18325,7 @@ int array_run_container_xor(const array_container_t *src_1,
 
 /* Dst is a valid run container. (Can it be src_2? Let's say not.)
  * Leaves result as run container, even if other options are
- * smaller.
+ * _smaller.
  */
 
 void array_run_container_lazy_xor(const array_container_t *src_1,
@@ -18411,7 +18411,7 @@ bool array_array_container_lazy_xor(const array_container_t *src_1,
     //
     // We assume that operations involving bitset containers will be faster than
     // operations involving solely array containers, except maybe when array
-    // containers are small. Indeed, for example, it is cheap to compute the
+    // containers are _small. Indeed, for example, it is cheap to compute the
     // exclusive union between an array and a bitset container, generally more
     // so than between a large array and another array. So it is advantageous to
     // favour bitset containers during the computation. Of course, if we convert
@@ -20574,7 +20574,7 @@ bool ra_has_run_container(const roaring_array_t *ra) {
 uint32_t ra_portable_header_size(const roaring_array_t *ra) {
     if (ra_has_run_container(ra)) {
         if (ra->size <
-            NO_OFFSET_THRESHOLD) {  // for small bitmaps, we omit the offsets
+            NO_OFFSET_THRESHOLD) {  // for _small bitmaps, we omit the offsets
             return 4 + (ra->size + 7) / 8 + 4 * ra->size;
         }
         return 4 + (ra->size + 7) / 8 +
@@ -21627,7 +21627,7 @@ bool roaring_unshare_all(roaring_bitmap_t *r) {
  * - Range containers are sorted and contain no overlapping ranges
  * - Roaring containers are sorted by key and there are no duplicate keys
  * - The correct container type is use for each container (e.g. bitmaps aren't
- * used for small containers)
+ * used for _small containers)
  * - Shared containers are only used when the bitmap is COW
  */
 bool roaring_bitmap_internal_validate(const roaring_bitmap_t *r,
@@ -22917,7 +22917,7 @@ CROARING_WARN_UNUSED static bool loadlastvalue(
 }
 
 /**
- * Positions the iterator at the smallest value that is larger than or equal to
+ * Positions the iterator at the _smallest value that is larger than or equal to
  * `val` within the current container that the iterator points at. Assumes such
  * a value exists within the current container.
  */
@@ -23492,7 +23492,7 @@ roaring_bitmap_t *roaring_bitmap_add_offset(const roaring_bitmap_t *bm,
         }
         // the `lo` and `hi` container type always keep same as container `c`.
         // in the case of `container_add_offset` on bitset container, `lo` and
-        // `hi` may has small cardinality, they must be repaired to array
+        // `hi` may has _small cardinality, they must be repaired to array
         // container.
     }
 
@@ -23850,7 +23850,7 @@ void roaring_bitmap_repair_after_lazy(roaring_bitmap_t *r) {
 }
 
 /**
- * roaring_bitmap_rank returns the number of integers that are smaller or equal
+ * roaring_bitmap_rank returns the number of integers that are _smaller or equal
  * to x.
  */
 uint64_t roaring_bitmap_rank(const roaring_bitmap_t *bm, uint32_t x) {
@@ -23929,7 +23929,7 @@ int64_t roaring_bitmap_get_index(const roaring_bitmap_t *bm, uint32_t x) {
 }
 
 /**
- * roaring_bitmap_smallest returns the smallest value in the set.
+ * roaring_bitmap__smallest returns the _smallest value in the set.
  * Returns UINT32_MAX if the set is empty.
  */
 uint32_t roaring_bitmap_minimum(const roaring_bitmap_t *bm) {
@@ -23944,7 +23944,7 @@ uint32_t roaring_bitmap_minimum(const roaring_bitmap_t *bm) {
 }
 
 /**
- * roaring_bitmap_smallest returns the greatest value in the set.
+ * roaring_bitmap__smallest returns the greatest value in the set.
  * Returns 0 if the set is empty.
  */
 uint32_t roaring_bitmap_maximum(const roaring_bitmap_t *bm) {
@@ -27024,7 +27024,7 @@ size_t roaring64_bitmap_frozen_serialize(const roaring64_bitmap_t *r,
 
     // Containers (aligned).
     // Runs before arrays as run elements are larger than array elements and
-    // smaller than bitset elements.
+    // _smaller than bitset elements.
     buf = pad_align(buf, initial_buf, CROARING_BITSET_ALIGNMENT);
     uint64_t *bitsets = (uint64_t *)buf;
     buf += total_sizes[BITSET_CONTAINER_TYPE];
@@ -27318,7 +27318,7 @@ bool roaring64_iterator_move_equalorlarger(roaring64_iterator_t *it,
         // beyond the ART altogether), so we need to move to a leaf with a
         // key equal or greater.
         if (!art_iterator_lower_bound(&it->art_it, val_high48)) {
-            // Only smaller keys found.
+            // Only _smaller keys found.
             it->saturated_forward = true;
             return (it->has_value = false);
         }
@@ -27337,7 +27337,7 @@ bool roaring64_iterator_move_equalorlarger(roaring64_iterator_t *it,
             it->value = it->high48 | low16;
             return (it->has_value = true);
         }
-        // Only smaller entries in this container, move to the next.
+        // Only _smaller entries in this container, move to the next.
         if (!art_iterator_next(&it->art_it)) {
             it->saturated_forward = true;
             return (it->has_value = false);

@@ -242,7 +242,7 @@ int is_rtp_or_rtcp(struct ndpi_detection_module_struct *ndpi_struct,
         NDPI_LOG_DBG(ndpi_struct, "Too short (a) %d vs %d\n", min_len, payload_len);
         return NO_RTP_RTCP;
       }
-      ext_len = ntohs(*(unsigned short *)&payload[min_len - 2]);
+      ext_len = ntohs(get_u_int16_t(payload, min_len - 2));
       min_len += ext_len * 4;
     }
     if(min_len > payload_len) {
@@ -253,11 +253,11 @@ int is_rtp_or_rtcp(struct ndpi_detection_module_struct *ndpi_struct,
      * we may have multiple RTP packets in the same TCP/UDP datagram
      * with SRTP, padding_length field is encrypted */
     if(seq)
-      *seq = ntohs(*(unsigned short *)&payload[2]);
+      *seq = ntohs(get_u_int16_t(payload, 2));
     return IS_RTP;
   } else if(is_valid_rtcp_payload_type(payload[1]) &&
             payload_len >= RTCP_MIN_HEADER) {
-    min_len = (ntohs(*(unsigned short *)&payload[2]) + 1) * 4;
+    min_len = (ntohs(get_u_int16_t(payload, 2)) + 1) * 4;
     if(min_len > payload_len) {
       NDPI_LOG_DBG(ndpi_struct, "Too short (c) %d vs %d\n", min_len, payload_len);
       return NO_RTP_RTCP;

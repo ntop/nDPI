@@ -1,0 +1,38 @@
+DPI Packets (TCP):	5	(5.00 pkts/flow)
+Confidence DPI              : 1 (flows)
+Num dissector calls: 12 (12.00 diss/flow)
+LRU cache ookla:      0/0/0 (insert/search/found)
+LRU cache bittorrent: 0/0/0 (insert/search/found)
+LRU cache stun:       0/0/0 (insert/search/found)
+LRU cache tls_cert:   0/0/0 (insert/search/found)
+LRU cache mining:     0/0/0 (insert/search/found)
+LRU cache msteams:    0/0/0 (insert/search/found)
+LRU cache fpc_dns:    0/1/0 (insert/search/found)
+LRU cache signal:     0/0/0 (insert/search/found)
+LRU cache ftp:        0/0/0 (insert/search/found)
+Automa host:          2/0 (search/found)
+Automa domain:        1/0 (search/found)
+Automa tls cert:      0/0 (search/found)
+Automa risk mask:     1/0 (search/found)
+Automa common alpns:  0/0 (search/found)
+Patricia risk mask:   2/0 (search/found)
+Patricia risk mask IPv6: 0/0 (search/found)
+Patricia risk:        0/0 (search/found)
+Patricia risk IPv6:   0/0 (search/found)
+Patricia protocols:   2/0 (search/found)
+Patricia protocols IPv6: 0/0 (search/found)
+Hash malicious ja4:        0/0 (search/found)
+Hash malicious sha1:       0/0 (search/found)
+Hash TCP fingerprints:     1/0 (search/found)
+Hash public domain suffix: 15/9 (search/found)
+Hash ja4 custom protos:    0/0 (search/found)
+Hash fp custom protos:     0/0 (search/found)
+Hash url custom protos:    1/0 (search/found)
+
+SamsungMagicInfo	6	1003	1
+
+Acceptable                       6 1003          1            
+
+IoT-Scada                        6 1003          1            
+
+	1	TCP 192.168.1.50:49812 <-> 10.0.0.10:7001 [proto: 7.500/HTTP.SamsungMagicInfo][Stack: HTTP.SamsungMagicInfo][IP: 0/Unknown][ClearText][Confidence: DPI][FPC: 0/Unknown, Confidence: Unknown][DPI packets: 5][cat: IoT-Scada/31][Breed: Acceptable][4 pkts/519 bytes <-> 2 pkts/484 bytes][Goodput ratio: 56/75][0.00 sec][Hostname/SNI: www.rmdevice.samsung.com][bytes ratio: 0.035 (Mixed)][IAT c2s/s2c min/avg/max/stddev: 1/3 2/3 2/3 0/0][Pkt Len c2s/s2c min/avg/max/stddev: 54/66 130/242 345/418 124/176][URL: www.rmdevice.samsung.com/MagicInfo/WSRMReverse?DEV_SN=00-16-3e-00-00-01][StatusCode: 200][Req Content-Type: application/soap+xml][Content-Type: text/html][Server: MagicInfo Premium Server][Risk: ** HTTP Susp User-Agent **** Clear-Text Credentials **][Risk Score: 200][Risk Info: Found credentials in HTTP Auth Line;Empty or missing User-Agent][TCP Fingerprint: 2_64_64240_33bcebb1/Unknown][MSS: 1460][PLAIN TEXT (GET /MagicInfo/WSRMReverse)][Plen Bins: 0,0,0,0,0,0,0,0,0,50,0,50,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]

@@ -2,9 +2,6 @@
  *
  * Copyright (C) 2011-26 - ntop.org
  *
- * This file is part of nDPI, an open source deep packet inspection
- * library based on the OpenDPI and PACE technology by ipoque GmbH
- *
  * nDPI is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as published by
  * the Free Software Foundation, either version 3 of the License, or
@@ -271,6 +268,7 @@ struct ndpi_detection_module_config_struct {
   int tls_blocks_show_timing;
   int tls_subclassification_by_ip;
   int quic_subclassification_enabled;
+  int quic_max_packets_extra_dissection;
 
   int smtp_opportunistic_tls_enabled;
 
@@ -279,6 +277,7 @@ struct ndpi_detection_module_config_struct {
   int pop_opportunistic_tls_enabled;
 
   int ftp_opportunistic_tls_enabled;
+  int ftp_aggressiveness;
 
   int sip_attribute_from_enabled;
   int sip_attribute_from_imsi_enabled;
@@ -404,6 +403,11 @@ struct ndpi_detection_module_struct {
   ndpi_ptree_t *ip_risk_mask, *ip_risk, *protocols /* IP-based protocol detection */;
 
   /* *** If you add a new Patricia tree, please update ptree_type above! *** */
+
+  /* Distinct masks used by ip_risk_mask and host_risk_mask_automa, that store
+     only the index in this array */
+  ndpi_risk *risk_masks;
+  u_int32_t num_risk_masks;
 
   struct {
     ndpi_domain_classify *sc_hostnames, *sc_hostnames_shadow;
@@ -727,6 +731,7 @@ u_int8_t ndpi_is_multi_or_broadcast(struct ndpi_flow_core_struct *core);
   /* TLS */
 int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
                              struct ndpi_flow_struct *flow, uint32_t quic_version);
+int ndpi_tls_is_hello_retry_request(const u_int8_t *msg, u_int32_t msg_len);
 void processCertificateElements(struct ndpi_detection_module_struct *ndpi_struct,
                                 struct ndpi_flow_struct *flow,
                                 u_int16_t p_offset, u_int16_t certificate_len);
@@ -788,6 +793,7 @@ void ndpi_search_http_tcp(struct ndpi_detection_module_struct *ndpi_struct,
                           struct ndpi_flow_struct *flow);
 
 /* QUIC */
+void ndpi_quic_free_flow_state(struct ndpi_flow_struct *flow);
 int quic_len(const uint8_t *buf, uint64_t *value);
 int quic_len_buffer_still_required(uint8_t value);
 int is_version_with_var_int_transport_params(uint32_t version);
@@ -796,11 +802,14 @@ int is_quic_ver_greater_than(uint32_t version, uint8_t min_version);
 void process_chlo(struct ndpi_detection_module_struct *ndpi_struct,
                   struct ndpi_flow_struct *flow,
                   const u_int8_t *crypto_data, uint32_t crypto_data_len);
+/* Which crypto stream (i.e. which endpoint) a QUIC packet belongs to */
+#define QUIC_ROLE_CLIENT	0
+#define QUIC_ROLE_SERVER	1
 void process_tls(struct ndpi_detection_module_struct *ndpi_struct,
-                 struct ndpi_flow_struct *flow,
+                 struct ndpi_flow_struct *flow, int role,
                  const u_int8_t *crypto_data, uint32_t crypto_data_len);
 const uint8_t *get_crypto_data(struct ndpi_detection_module_struct *ndpi_struct,
-                               struct ndpi_flow_struct *flow,
+                               struct ndpi_flow_struct *flow, int role,
                                u_int8_t *clear_payload, uint32_t clear_payload_len,
                                uint64_t *crypto_data_len);
 
@@ -908,7 +917,7 @@ void init_quake_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_quic_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_radius_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_rdp_dissector(struct ndpi_detection_module_struct *ndpi_struct);
-void init_resp_dissector(struct ndpi_detection_module_struct *ndpi_struct);
+void init_redis_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_rsync_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_rtcp_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_rtmp_dissector(struct ndpi_detection_module_struct *ndpi_struct);
@@ -1113,6 +1122,13 @@ void init_yggdrasil_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_meshtastic_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_nebula_dissector(struct ndpi_detection_module_struct *ndpi_struct);
 void init_l2tp_dissector(struct ndpi_detection_module_struct *ndpi_struct);
+
+#ifdef HAVE_NDPI_ENTERPRISE
+/* Protocols available only in the enterprise version: these functions are
+   implemented in the enterprise sources */
+void ndpi_enterprise_init_protocol_defaults(struct ndpi_detection_module_struct *ndpi_str);
+void ndpi_enterprise_init_dissectors(struct ndpi_detection_module_struct *ndpi_str);
+#endif
 
 enum cfg_param_type {
   CFG_PARAM_ENABLE_DISABLE = 0,

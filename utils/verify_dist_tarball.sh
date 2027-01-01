@@ -10,8 +10,8 @@ cd "$(dirname "${0}")/.."
 git ls-tree --full-tree --name-only -r HEAD | grep -vE "${EXCLUDE_PATTERN}" | sort >/tmp/ndpi-dist-verify-git.txt
 
 TARBALL="${1}"
-if [ -z "${TARBALL}" ]; then
-	if [ ! -r Makefile ]; then
+if [[ -z "${TARBALL}" ]]; then
+	if [[ ! -r Makefile ]]; then
 		./autogen.sh && ./configure
 	fi
 	make dist

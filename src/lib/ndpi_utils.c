@@ -1202,20 +1202,101 @@ u_char* ndpi_hex_decode(const u_char *src, size_t len, size_t *out_len) {
 
 /* ********************************** */
 
+void ndpi_risk_bitmap_reset(ndpi_risk *b) {
+  *b = 0;
+}
+
+/* ********************************** */
+
+void ndpi_risk_bitmap_set_all(ndpi_risk *b) {
+  *b = (ndpi_risk)-1;
+}
+
+/* ********************************** */
+
+static int is_valid_risk(ndpi_risk_enum r) {
+  /* The signedness of an enum depends on the compiler */
+  return((u_int32_t)r < NDPI_MAX_RISK);
+}
+
+/* ********************************** */
+
+void ndpi_risk_bitmap_set(ndpi_risk *b, ndpi_risk_enum r) {
+  if(is_valid_risk(r))
+    *b |= ((ndpi_risk)1) << r;
+}
+
+/* ********************************** */
+
+void ndpi_risk_bitmap_clear(ndpi_risk *b, ndpi_risk_enum r) {
+  if(is_valid_risk(r))
+    *b &= ~(((ndpi_risk)1) << r);
+}
+
+/* ********************************** */
+
+int ndpi_risk_bitmap_is_set(const ndpi_risk *b, ndpi_risk_enum r) {
+  return(is_valid_risk(r) && ((*b >> r) & 1));
+}
+
+/* ********************************** */
+
+int ndpi_risk_bitmap_is_empty(const ndpi_risk *b) {
+  return(*b == 0);
+}
+
+/* ********************************** */
+
+int ndpi_risk_bitmap_equal(const ndpi_risk *a, const ndpi_risk *b) {
+  return(*a == *b);
+}
+
+/* ********************************** */
+
+int ndpi_risk_bitmap_intersects(const ndpi_risk *a, const ndpi_risk *b) {
+  return((*a & *b) != 0);
+}
+
+/* ********************************** */
+
+void ndpi_risk_bitmap_or(ndpi_risk *dst, const ndpi_risk *src) {
+  *dst |= *src;
+}
+
+/* ********************************** */
+
+void ndpi_risk_bitmap_and(ndpi_risk *dst, const ndpi_risk *src) {
+  *dst &= *src;
+}
+
+/* ********************************** */
+
+u_int64_t ndpi_risk_bitmap_get_u64(const ndpi_risk *b) {
+  return(*b);
+}
+
+/* ********************************** */
+
+void ndpi_risk_bitmap_set_u64(ndpi_risk *b, u_int64_t v) {
+  *b = v;
+}
+
+/* ********************************** */
+
 void ndpi_serialize_risk(ndpi_serializer *serializer,
                          ndpi_risk risk) {
   u_int32_t i;
 
-  if(risk == 0) {
+  if(ndpi_risk_bitmap_is_empty(&risk)) {
     return;
   }
 
-  ndpi_serialize_start_of_block(serializer, "flow_risk");
+  ndpi_serialize_start_of_block(serializer, "risks");
   for(i = 0; i < NDPI_MAX_RISK; i++) {
     ndpi_risk_enum r = (ndpi_risk_enum)i;
 
-    if(NDPI_ISSET_BIT(risk, r)) {
-      ndpi_risk_info const * const risk_info = ndpi_risk2severity(r);
+    if(ndpi_risk_bitmap_is_set(&risk, r)) {
+      ndpi_risk_info const * const risk_info = ndpi_risk2info(r);
       if(risk_info == NULL)
         continue;
 
@@ -1232,16 +1313,49 @@ void ndpi_serialize_risk(ndpi_serializer *serializer,
 
 /* ********************************** */
 
+void ndpi_serialize_risk_from_flow(ndpi_serializer *serializer,
+                                   struct ndpi_flow_struct const * const flow) {
+  u_int32_t i;
+
+
+  ndpi_serialize_start_of_block(serializer, "flow_risks");
+
+  for(i = 0; i < flow->core.num_risk_infos; i++)
+  {
+    struct ndpi_risk_message const * const risk_info = &flow->core.risk_messages[i];
+    ndpi_serialize_start_of_block_uint32(serializer, i);
+    ndpi_serialize_string_uint32(serializer, "id",
+                                 risk_info->id);
+    ndpi_serialize_string_string(serializer, "name",
+                                 ndpi_risk2str(risk_info->id));
+    ndpi_risk_info const * const info = ndpi_risk2info(risk_info->id);
+    if (info != NULL) {
+      ndpi_serialize_string_string(serializer, "severity", ndpi_severity2str(info->severity));
+    }
+    ndpi_serialize_risk_score(serializer, risk_info->id);
+    ndpi_serialize_string_string(serializer, "info", risk_info->message);
+    ndpi_serialize_end_of_block(serializer);
+  }
+
+  ndpi_serialize_end_of_block(serializer);
+}
+
+/* ********************************** */
+
 void ndpi_serialize_risk_score(ndpi_serializer *serializer,
                                ndpi_risk_enum risk) {
   u_int16_t rs, rs_client = 0, rs_server = 0;
+  ndpi_risk risk_bitmap;
 
-  if(risk == NDPI_NO_RISK) {
+  if(risk == NDPI_NO_RISK || risk >= NDPI_MAX_RISK) {
     return;
   }
 
+  ndpi_risk_bitmap_reset(&risk_bitmap);
+  ndpi_risk_bitmap_set(&risk_bitmap, risk);
+
   ndpi_serialize_start_of_block(serializer, "risk_score");
-  rs = ndpi_risk2score(risk, &rs_client, &rs_server);
+  rs = ndpi_risk2score(risk_bitmap, &rs_client, &rs_server);
   ndpi_serialize_string_uint32(serializer, "total", rs);
   ndpi_serialize_string_uint32(serializer, "client", rs_client);
   ndpi_serialize_string_uint32(serializer, "server", rs_server);
@@ -1266,13 +1380,11 @@ void ndpi_serialize_confidence(ndpi_serializer *serializer,
 
 void ndpi_serialize_proto(struct ndpi_detection_module_struct *ndpi_struct,
                           ndpi_serializer *serializer,
-                          ndpi_risk risk,
                           ndpi_confidence_t confidence,
                           ndpi_protocol l7_protocol)
 {
   char buf[64];
 
-  ndpi_serialize_risk(serializer, risk);
   ndpi_serialize_confidence(serializer, confidence);
   ndpi_serialize_string_string(serializer, "proto", ndpi_protocol2name(ndpi_struct, l7_protocol.proto, buf, sizeof(buf)));
   ndpi_serialize_string_string(serializer, "proto_id", ndpi_protocol2id(l7_protocol.proto, buf, sizeof(buf)));
@@ -1694,7 +1806,8 @@ int ndpi_dpi2json(struct ndpi_detection_module_struct *ndpi_struct,
   if(flow == NULL) return(-1);
 
   ndpi_serialize_start_of_block(serializer, "ndpi");
-  ndpi_serialize_proto(ndpi_struct, serializer, flow->core.risk, flow->core.confidence, l7_protocol);
+  ndpi_serialize_proto(ndpi_struct, serializer, flow->core.confidence, l7_protocol);
+  ndpi_serialize_risk_from_flow(serializer, flow);
 
   host_server_name = ndpi_get_flow_info(flow, &l7_protocol);
 
@@ -3158,13 +3271,13 @@ u_int16_t ndpi_risk2score(ndpi_risk risk,
 
   *client_score = *server_score = 0; /* Reset values */
 
-  if(risk == 0) return(0);
+  if(ndpi_risk_bitmap_is_empty(&risk)) return(0);
 
   for(i = 0; i < NDPI_MAX_RISK; i++) {
     ndpi_risk_enum r = (ndpi_risk_enum)i;
 
-    if(NDPI_ISSET_BIT(risk, r)) {
-      ndpi_risk_info *info = ndpi_risk2severity(r);
+    if(ndpi_risk_bitmap_is_set(&risk, r)) {
+      ndpi_risk_info *info = ndpi_risk2info(r);
       u_int16_t val = 0, client_score_val;
 
       switch(info->severity) {
@@ -3551,13 +3664,14 @@ int ndpi_get_hash_stats(struct ndpi_detection_module_struct *ndpi_struct,
 
 /* ********************************************************************************* */
 
-static u_int64_t ndpi_host_ip_risk_ptree_match(struct ndpi_detection_module_struct *ndpi_str,
-					       struct in_addr *pin /* network byte order */) {
+/* Return the risk mask of the address, NULL if there is no mask */
+static const ndpi_risk *ndpi_host_ip_risk_ptree_match(struct ndpi_detection_module_struct *ndpi_str,
+						      struct in_addr *pin /* network byte order */) {
   ndpi_prefix_t prefix;
   ndpi_patricia_node_t *node;
 
   if(!ndpi_str->ip_risk_mask)
-    return((u_int64_t)-1);
+    return(NULL);
 
   /* Make sure all in network byte order otherwise compares wont work */
   ndpi_fill_prefix_v4(&prefix, pin, 32,
@@ -3565,20 +3679,20 @@ static u_int64_t ndpi_host_ip_risk_ptree_match(struct ndpi_detection_module_stru
   node = ndpi_patricia_search_best(ndpi_str->ip_risk_mask->v4, &prefix);
 
   if(node)
-    return(node->value.u.uv64);
+    return(&ndpi_str->risk_masks[node->value.u.uv64]);
   else
-    return((u_int64_t)-1);
+    return(NULL);
 }
 
 /* ********************************************************************************* */
 
-static u_int64_t ndpi_host_ip_risk_ptree_match6(struct ndpi_detection_module_struct *ndpi_str,
-					        struct in6_addr *pin6) {
+static const ndpi_risk *ndpi_host_ip_risk_ptree_match6(struct ndpi_detection_module_struct *ndpi_str,
+						       struct in6_addr *pin6) {
   ndpi_prefix_t prefix;
   ndpi_patricia_node_t *node;
 
   if(!ndpi_str->ip_risk_mask)
-    return((u_int64_t)-1);
+    return(NULL);
 
   /* Make sure all in network byte order otherwise compares wont work */
   ndpi_fill_prefix_v6(&prefix, pin6, 128,
@@ -3586,9 +3700,9 @@ static u_int64_t ndpi_host_ip_risk_ptree_match6(struct ndpi_detection_module_str
   node = ndpi_patricia_search_best(ndpi_str->ip_risk_mask->v6, &prefix);
 
   if(node)
-    return(node->value.u.uv64);
+    return(&ndpi_str->risk_masks[node->value.u.uv64]);
   else
-    return((u_int64_t)-1);
+    return(NULL);
 }
 
 /* ********************************************************************************* */
@@ -3631,7 +3745,7 @@ static u_int8_t ndpi_check_hostname_risk_exception(struct ndpi_detection_module_
       ac_input_text.option = 0;
 
       if(ac_automata_search(automa->ac_automa, &ac_input_text, &match) > 0) {
-	if(core) core->risk_mask &= match.number64;
+	if(core) ndpi_risk_bitmap_and(&core->risk_mask, &ndpi_str->risk_masks[match.number64]);
 	ret = 1;
       }
     }
@@ -3642,19 +3756,34 @@ static u_int8_t ndpi_check_hostname_risk_exception(struct ndpi_detection_module_
 
 /* ********************************************************************************* */
 
+/* Return 1 if the mask excludes some risks, 0 otherwise */
+static u_int8_t ndpi_apply_risk_mask(struct ndpi_flow_core_struct *core,
+				     const ndpi_risk *mask) {
+  ndpi_risk all;
+
+  if(mask == NULL)
+    return(0);
+
+  if(core) ndpi_risk_bitmap_and(&core->risk_mask, mask);
+
+  ndpi_risk_bitmap_set_all(&all);
+
+  return(!ndpi_risk_bitmap_equal(mask, &all));
+}
+
+/* ********************************************************************************* */
+
 /* Check host exception */
 static u_int8_t ndpi_check_ipv4_exception(struct ndpi_detection_module_struct *ndpi_str,
 					  struct ndpi_flow_core_struct *core,
 					  u_int32_t addr) {
   struct in_addr pin;
-  u_int64_t r;
+  const ndpi_risk *mask;
 
   pin.s_addr = addr;
-  r = ndpi_host_ip_risk_ptree_match(ndpi_str, &pin);
+  mask = ndpi_host_ip_risk_ptree_match(ndpi_str, &pin);
 
-  if(core) core->risk_mask &= r;
-
-  return((r != (u_int64_t)-1) ? 1 : 0);
+  return(ndpi_apply_risk_mask(core, mask));
 }
 
 /* ********************************************************************************* */
@@ -3662,13 +3791,11 @@ static u_int8_t ndpi_check_ipv4_exception(struct ndpi_detection_module_struct *n
 static u_int8_t ndpi_check_ipv6_exception(struct ndpi_detection_module_struct *ndpi_str,
 					  struct ndpi_flow_core_struct *core,
 					  struct in6_addr *addr) {
-  u_int64_t r;
+  const ndpi_risk *mask;
 
-  r = ndpi_host_ip_risk_ptree_match6(ndpi_str, addr);
+  mask = ndpi_host_ip_risk_ptree_match6(ndpi_str, addr);
 
-  if(core) core->risk_mask &= r;
-
-  return((r != (u_int64_t)-1) ? 1 : 0);
+  return(ndpi_apply_risk_mask(core, mask));
 }
 
 /* ********************************************************************************* */
@@ -3693,10 +3820,10 @@ int is_flowrisk_info_enabled(struct ndpi_detection_module_struct *ndpi_str, ndpi
 
 void ndpi_handle_risk_exceptions(struct ndpi_detection_module_struct *ndpi_str,
 				 struct ndpi_flow_core_struct *core) {
-  if(core->risk == 0) return; /* Nothing to do */
+  if(ndpi_risk_bitmap_is_empty(&core->risk)) return; /* Nothing to do */
 
   if((!core->host_risk_mask_evaluated) && (!core->ip_risk_mask_evaluated))
-    core->risk_mask = (u_int64_t)-1; /* No mask */
+    ndpi_risk_bitmap_set_all(&core->risk_mask); /* No mask */
 
   if(!core->host_risk_mask_evaluated) {
     char *host = ndpi_get_flow_name(core);
@@ -3705,7 +3832,7 @@ void ndpi_handle_risk_exceptions(struct ndpi_detection_module_struct *ndpi_str,
       /* Check host exception */
       ndpi_check_hostname_risk_exception(ndpi_str, core, host);
 
-      if(core->risk_mask == 0) {
+      if(ndpi_risk_bitmap_is_empty(&core->risk_mask)) {
 	u_int i;
 
 	/*
@@ -3713,12 +3840,12 @@ void ndpi_handle_risk_exceptions(struct ndpi_detection_module_struct *ndpi_str,
 	  were already triggered: we need to clean them up
 	*/
 	for(i=0; i<core->num_risk_infos; i++) {
-	  if(core->risk_infos[i].info != NULL) {
-	    ndpi_free(core->risk_infos[i].info);
-	    core->risk_infos[i].info = NULL;
+	  if(core->risk_messages[i].message != NULL) {
+	    ndpi_free(core->risk_messages[i].message);
+	    core->risk_messages[i].message = NULL;
 	  }
 
-	  core->risk_infos[i].id = NDPI_NO_RISK;
+	  core->risk_messages[i].id = NDPI_NO_RISK;
 	}
 
 	core->num_risk_infos = 0;
@@ -3741,7 +3868,7 @@ void ndpi_handle_risk_exceptions(struct ndpi_detection_module_struct *ndpi_str,
     core->ip_risk_mask_evaluated = 1;
   }
 
-  core->risk &= core->risk_mask;
+  ndpi_risk_bitmap_and(&core->risk, &core->risk_mask);
 }
 
 /* ******************************************************************** */
@@ -3756,27 +3883,23 @@ void ndpi_set_risk(struct ndpi_detection_module_struct *ndpi_str,
 
   /* Check if the risk is not yet set */
   if(!ndpi_isset_risk(core, r)) {
-    ndpi_risk v = 1ull << r;
-
     /* In case there is an exception set, take it into account */
-    if(core->host_risk_mask_evaluated)
-      v &= core->risk_mask;
-
-    // NDPI_SET_BIT(core->risk, (u_int32_t)r);
-    core->risk |= v;
+    if((!core->host_risk_mask_evaluated)
+       || ndpi_risk_bitmap_is_set(&core->risk_mask, r))
+      ndpi_risk_bitmap_set(&core->risk, r);
 
     /* Will be handled by ndpi_reconcile_protocols() */
     // ndpi_handle_risk_exceptions(ndpi_str, flow);
 
-    if(core->risk != 0 /* check if it has been masked */) {
+    if(!ndpi_risk_bitmap_is_empty(&core->risk) /* check if it has been masked */) {
       if(is_flowrisk_info_enabled(ndpi_str, r) &&
          risk_message != NULL) {
 	if(core->num_risk_infos < MAX_NUM_RISK_INFOS) {
 	  char *s = ndpi_strdup(risk_message);
 
 	  if(s != NULL) {
-	    core->risk_infos[core->num_risk_infos].id = r;
-	    core->risk_infos[core->num_risk_infos].info = s;
+	    core->risk_messages[core->num_risk_infos].id = r;
+	    core->risk_messages[core->num_risk_infos].message = s;
 	    core->num_risk_infos++;
 	  }
 	}
@@ -3786,21 +3909,21 @@ void ndpi_set_risk(struct ndpi_detection_module_struct *ndpi_str,
     u_int8_t i;
 
     for(i = 0; i < core->num_risk_infos; i++)
-      if(core->risk_infos[i].id == r) {
-	if((core->risk_infos[i].info != NULL)
+      if(core->risk_messages[i].id == r) {
+	if((core->risk_messages[i].message != NULL)
 	   && (r != NDPI_SUSPICIOUS_ENTROPY /* Entropy changes when recomputed, so let's keep only one message */)
 	   /* Messages are different */
-	   && strcmp(core->risk_infos[i].info, risk_message)
-	   && (strstr(core->risk_infos[i].info, risk_message) == NULL)
+	   && strcmp(core->risk_messages[i].message, risk_message)
+	   && (strstr(core->risk_messages[i].message, risk_message) == NULL)
 	   ) {
 	  char buf[1024];
 
 	  /* Concatenate risks info */
 	  snprintf(buf, sizeof(buf), "%s;%s",
-		   core->risk_infos[i].info, risk_message);
+		   core->risk_messages[i].message, risk_message);
 
-	  ndpi_free(core->risk_infos[i].info);
-	  core->risk_infos[i].info = ndpi_strdup(buf);
+	  ndpi_free(core->risk_messages[i].message);
+	  core->risk_messages[i].message = ndpi_strdup(buf);
 	}
 
         return;
@@ -3814,8 +3937,8 @@ void ndpi_set_risk(struct ndpi_detection_module_struct *ndpi_str,
       char *s = ndpi_strdup(risk_message);
 
       if(s != NULL) {
-        core->risk_infos[core->num_risk_infos].id = r;
-        core->risk_infos[core->num_risk_infos].info = s;
+        core->risk_messages[core->num_risk_infos].id = r;
+        core->risk_messages[core->num_risk_infos].message = s;
         core->num_risk_infos++;
       }
     }
@@ -3828,23 +3951,22 @@ void ndpi_unset_risk(struct ndpi_detection_module_struct *ndpi_str,
                      struct ndpi_flow_core_struct *core, ndpi_risk_enum r) {
   if(ndpi_isset_risk(core, r)) {
     u_int8_t i, j;
-    ndpi_risk v = 1ull << r;
 
-    core->risk &= ~v;
+    ndpi_risk_bitmap_clear(&core->risk, r);
 
     if(!is_flowrisk_info_enabled(ndpi_str, r))
       return;
 
     for(i = 0; i < core->num_risk_infos; i++) {
-      if(core->risk_infos[i].id == r) {
-        core->risk_infos[i].id = 0;
-        if(core->risk_infos[i].info) {
-          ndpi_free(core->risk_infos[i].info);
-          core->risk_infos[i].info = NULL;
+      if(core->risk_messages[i].id == r) {
+        core->risk_messages[i].id = 0;
+        if(core->risk_messages[i].message) {
+          ndpi_free(core->risk_messages[i].message);
+          core->risk_messages[i].message = NULL;
         }
         for(j = i + 1; j < core->num_risk_infos; j++) {
-          core->risk_infos[j - 1].id = core->risk_infos[j].id;
-          core->risk_infos[j - 1].info = core->risk_infos[j].info;
+          core->risk_messages[j - 1].id = core->risk_messages[j].id;
+          core->risk_messages[j - 1].message = core->risk_messages[j].message;
         }
         core->num_risk_infos--;
       }
@@ -3855,9 +3977,7 @@ void ndpi_unset_risk(struct ndpi_detection_module_struct *ndpi_str,
 /* ******************************************************************** */
 
 int ndpi_isset_risk(struct ndpi_flow_core_struct *core, ndpi_risk_enum r) {
-  ndpi_risk v = 1ull << r;
-
-  return(((core->risk & v) == v) ?  1 : 0);
+  return(ndpi_risk_bitmap_is_set(&core->risk, r));
 }
 
 /* ******************************************************************** */
@@ -4179,7 +4299,11 @@ u_int8_t is_a_common_alpn(struct ndpi_detection_module_struct *ndpi_str,
 u_int8_t ndpi_is_valid_protoId(const struct ndpi_detection_module_struct *ndpi_str, u_int16_t protoId) {
   if(!ndpi_str)
     return 0;
-  return(protoId >= ndpi_str->num_supported_protocols ? 0 : 1);
+  /* Protocol ids might not be consecutive: unused ids have an empty name */
+  if(protoId >= ndpi_str->num_supported_protocols ||
+     ndpi_str->proto_defaults[protoId].protoName[0] == '\0')
+    return 0;
+  return 1;
 }
 
 /* ******************************************* */
@@ -4276,8 +4400,8 @@ int ndpi_snprintf(char * str, size_t size, char const * format, ...) {
 
 static int risk_infos_pair_cmp (const void *_a, const void *_b)
 {
-  struct ndpi_risk_information *a = (struct ndpi_risk_information *)_a;
-  struct ndpi_risk_information *b = (struct ndpi_risk_information *)_b;
+  struct ndpi_risk_message *a = (struct ndpi_risk_message *)_a;
+  struct ndpi_risk_message *b = (struct ndpi_risk_message *)_b;
 
   return b->id - a->id;
 }
@@ -4288,7 +4412,7 @@ char* ndpi_get_flow_risk_info(struct ndpi_flow_struct *flow,
 			      char *out, u_int out_len,
 			      u_int8_t use_json) {
   u_int i, offset = 0;
-  struct ndpi_risk_information *ordered_risk_infos;
+  struct ndpi_risk_message *ordered_risk_messages;
 
   if((out == NULL)
      || (flow == NULL)
@@ -4296,13 +4420,13 @@ char* ndpi_get_flow_risk_info(struct ndpi_flow_struct *flow,
     return(NULL);
 
   /* Ordered list of flow risk infos */
-  ordered_risk_infos = ndpi_malloc(sizeof(flow->core.risk_infos));
-  if(!ordered_risk_infos)
+  ordered_risk_messages = ndpi_malloc(sizeof(flow->core.risk_messages));
+  if(!ordered_risk_messages)
     return(NULL);
 
-  memcpy(ordered_risk_infos, flow->core.risk_infos, sizeof(flow->core.risk_infos));
-  qsort(ordered_risk_infos, flow->core.num_risk_infos,
-	sizeof(struct ndpi_risk_information), risk_infos_pair_cmp);
+  memcpy(ordered_risk_messages, flow->core.risk_messages, sizeof(flow->core.risk_messages));
+  qsort(ordered_risk_messages, flow->core.num_risk_infos,
+	sizeof(struct ndpi_risk_message), risk_infos_pair_cmp);
 
   if(use_json) {
     ndpi_serializer serializer;
@@ -4310,14 +4434,14 @@ char* ndpi_get_flow_risk_info(struct ndpi_flow_struct *flow,
     char *buffer;
 
     if(ndpi_init_serializer(&serializer, ndpi_serialization_format_json) == -1) {
-      ndpi_free(ordered_risk_infos);
+      ndpi_free(ordered_risk_messages);
       return(NULL);
     }
 
     for(i=0; i<flow->core.num_risk_infos; i++)
       ndpi_serialize_uint32_string(&serializer,
-                                   ordered_risk_infos[i].id,
-                                   ordered_risk_infos[i].info);
+                                   ordered_risk_messages[i].id,
+                                   ordered_risk_messages[i].message);
 
     buffer = ndpi_serializer_get_buffer(&serializer, &buffer_len);
 
@@ -4330,7 +4454,7 @@ char* ndpi_get_flow_risk_info(struct ndpi_flow_struct *flow,
 
     ndpi_term_serializer(&serializer);
 
-    ndpi_free(ordered_risk_infos);
+    ndpi_free(ordered_risk_messages);
     return(out);
   } else {
     out[0] = '\0', out_len--;
@@ -4338,7 +4462,7 @@ char* ndpi_get_flow_risk_info(struct ndpi_flow_struct *flow,
     for(i=0; (i<flow->core.num_risk_infos) && (out_len > offset); i++) {
       int rc = snprintf(&out[offset], out_len-offset, "%s%s",
 			(i == 0) ? "" : ";",
-			ordered_risk_infos[i].info);
+			ordered_risk_messages[i].message);
 
       if(rc <= 0)
 	break;
@@ -4350,7 +4474,7 @@ char* ndpi_get_flow_risk_info(struct ndpi_flow_struct *flow,
 
     out[offset] = '\0';
 
-    ndpi_free(ordered_risk_infos);
+    ndpi_free(ordered_risk_messages);
     return(out[0] == '\0' ? NULL : out);
   }
 }
@@ -4695,6 +4819,7 @@ const char *ndpi_lru_cache_idx_to_name(lru_cache_type idx)
     [NDPI_LRUCACHE_MSTEAMS]    = "msteams",
     [NDPI_LRUCACHE_FPC_DNS]    = "fpc_dns",
     [NDPI_LRUCACHE_SIGNAL]     = "signal",
+    [NDPI_LRUCACHE_FTP]        = "ftp",
   };
 
   if(idx < 0 || idx >= NDPI_LRUCACHE_MAX || names[idx] == NULL)
@@ -6522,3 +6647,43 @@ int ndpi_hkdf_expand_label(int hashalgo, uint8_t *secret, uint32_t secret_len,
 
   return 1;
 }
+
+/* ****************************************** */
+
+const char* ndpi_platform_str() {
+#if defined(_WIN32)
+  // Windows (32-bit and 64-bit)
+  return("Windows");
+  
+#elif defined(__ANDROID__)
+  // Must be checked BEFORE __linux__
+  return("Android");
+  
+#elif defined(__linux__)
+  // Standard Linux
+  return("Linux");
+
+#elif defined(__APPLE__) && defined(__MACH__)
+  // Apple platforms (macOS, iOS, etc.)
+#include <TargetConditionals.h>
+#if TARGET_IPHONE_SIMULATOR == 1
+  return("iOS Simulator");
+#elif TARGET_OS_IPHONE == 1
+  return("iOS");
+#elif TARGET_OS_MAC == 1
+  return("macOS");
+#endif
+  
+#elif defined(__FreeBSD__)
+  return("FreeBSD");
+#elif defined(__NetBSD__)
+  return("NetBSD");
+#elif defined(__OpenBSD__)
+  return("OpenBSD");
+#elif defined(__unix__) || defined(__unix)
+  return("Generic Unix");
+#else
+  return("Unknown");
+#endif
+}
+ 

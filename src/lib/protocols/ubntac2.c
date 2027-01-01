@@ -53,7 +53,7 @@ static void ndpi_search_ubntac2(struct ndpi_detection_module_struct *ndpi_struct
     off = 4;
     while (off + 3 < packet->payload_packet_len) {
       tlv_type = packet->payload[off];
-      tlv_length = ntohs(*(u_int16_t *)&packet->payload[off + 1]);
+      tlv_length = ntohs(get_u_int16_t(packet->payload, off + 1));
 
       NDPI_LOG_DBG2(ndpi_struct, "0x%x Len %d\n", tlv_type, tlv_length);
 

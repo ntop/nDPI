@@ -340,7 +340,7 @@ static void free_risk_infos(struct ndpi_flow_info *flow) {
   u_int8_t i;
 
   for(i = 0; i < flow->num_risk_infos; i++)
-    if(flow->risk_infos[i].info) ndpi_free(flow->risk_infos[i].info);
+    if(flow->risk_messages[i].message) ndpi_free(flow->risk_messages[i].message);
 
   flow->num_risk_infos = 0;
 }
@@ -349,8 +349,8 @@ static void free_risk_infos(struct ndpi_flow_info *flow) {
 
 /* Same order as ndpi_get_flow_risk_info() */
 static int risk_infos_cmp(const void *_a, const void *_b) {
-  const struct ndpi_risk_information *a = (const struct ndpi_risk_information *)_a;
-  const struct ndpi_risk_information *b = (const struct ndpi_risk_information *)_b;
+  const struct ndpi_risk_message *a = (const struct ndpi_risk_message *)_a;
+  const struct ndpi_risk_message *b = (const struct ndpi_risk_message *)_b;
 
   return(b->id - a->id);
 }
@@ -360,7 +360,7 @@ static int risk_infos_cmp(const void *_a, const void *_b) {
 /* The infos of the risks, as ndpi_get_flow_risk_info() (text): NULL if
  * none */
 char *reader_flow_risk_info(const struct ndpi_flow_info *flow, char *out, u_int out_len) {
-  struct ndpi_risk_information ordered[MAX_NUM_RISK_INFOS];
+  struct ndpi_risk_message ordered[MAX_NUM_RISK_INFOS];
   u_int8_t i, num = 0;
   u_int offset = 0;
 
@@ -368,14 +368,14 @@ char *reader_flow_risk_info(const struct ndpi_flow_info *flow, char *out, u_int 
     return(NULL);
 
   for(i = 0; i < flow->num_risk_infos; i++)
-    if(flow->risk_infos[i].info) ordered[num++] = flow->risk_infos[i];
+    if(flow->risk_messages[i].message) ordered[num++] = flow->risk_messages[i];
 
   qsort(ordered, num, sizeof(ordered[0]), risk_infos_cmp);
 
   out[0] = '\0', out_len--;
 
   for(i = 0; (i < num) && (out_len > offset); i++) {
-    int rc = snprintf(&out[offset], out_len - offset, "%s%s", (i == 0) ? "" : ";", ordered[i].info);
+    int rc = snprintf(&out[offset], out_len - offset, "%s%s", (i == 0) ? "" : ";", ordered[i].message);
 
     if(rc <= 0) break;
     offset += rc;
@@ -395,16 +395,16 @@ char *reader_flow_risk_info(const struct ndpi_flow_info *flow, char *out, u_int 
 static void reader_flow_unset_risk(struct ndpi_flow_info *flow, ndpi_risk_enum r) {
   u_int8_t i, j;
 
-  if((flow->risk & (1ULL << r)) == 0)
+  if(!ndpi_risk_bitmap_is_set(&flow->risk, r))
     return;
 
-  flow->risk &= ~(1ULL << r);
+  ndpi_risk_bitmap_clear(&flow->risk, r);
 
   for(i = 0, j = 0; i < flow->num_risk_infos; i++) {
-    if(flow->risk_infos[i].id == r) {
-      if(flow->risk_infos[i].info) ndpi_free(flow->risk_infos[i].info);
+    if(flow->risk_messages[i].id == r) {
+      if(flow->risk_messages[i].message) ndpi_free(flow->risk_messages[i].message);
     } else
-      flow->risk_infos[j++] = flow->risk_infos[i];
+      flow->risk_messages[j++] = flow->risk_messages[i];
   }
 
   flow->num_risk_infos = j;
@@ -1464,9 +1464,9 @@ void process_ndpi_collected_info(struct ndpi_workflow * workflow, struct ndpi_fl
 
   free_risk_infos(flow);
   for(i = 0; (i < flow->ndpi_flow->core.num_risk_infos) && (i < MAX_NUM_RISK_INFOS); i++) {
-    flow->risk_infos[flow->num_risk_infos].id = flow->ndpi_flow->core.risk_infos[i].id;
-    flow->risk_infos[flow->num_risk_infos].info =
-      flow->ndpi_flow->core.risk_infos[i].info ? ndpi_strdup(flow->ndpi_flow->core.risk_infos[i].info) : NULL;
+    flow->risk_messages[flow->num_risk_infos].id = flow->ndpi_flow->core.risk_messages[i].id;
+    flow->risk_messages[flow->num_risk_infos].message =
+      flow->ndpi_flow->core.risk_messages[i].message ? ndpi_strdup(flow->ndpi_flow->core.risk_messages[i].message) : NULL;
     flow->num_risk_infos++;
   }
 
@@ -2246,17 +2246,6 @@ static struct ndpi_proto packet_processing(struct ndpi_workflow * workflow,
     flow->current_pkt_from_client_to_server = NDPI_IN_PKT_DIR_UNKNOWN; /* Unknown */
   }
 
-#if 0
-  if(flow->risk != 0) {
-    FILE *r = fopen("/tmp/e", "a");
-
-    if(r) {
-      fprintf(r, "->>> %u [%08X]\n", flow->risk, flow->risk);
-      fclose(r);
-    }
-  }
-#endif
-
   *flow_risk = flow->risk;
   *flow_ext = flow;
 
@@ -2290,7 +2279,7 @@ int ndpi_is_datalink_supported(int datalink_type) {
   }
 }
 
-static bool ndpi_is_valid_vxlan(const struct pcap_pkthdr *header, const u_char *packet, u_int16_t ip_offset, u_int16_t ip_len){
+static bool ndpi_is_valid_vxlan(const struct pcap_pkthdr *header, const u_char *packet, u_int32_t ip_offset, u_int16_t ip_len){
   if(header->caplen < ip_offset + ip_len + sizeof(struct ndpi_udphdr) + sizeof(struct ndpi_vxlanhdr)) {
     return false;
   }
@@ -2332,12 +2321,12 @@ static bool ndpi_is_valid_vxlan(const struct pcap_pkthdr *header, const u_char *
   return false;
 }
 
-static inline u_int ndpi_skip_vxlan(u_int16_t ip_offset, u_int16_t ip_len){
+static inline u_int ndpi_skip_vxlan(u_int32_t ip_offset, u_int16_t ip_len){
   return ip_offset + ip_len + sizeof(struct ndpi_udphdr) + sizeof(struct ndpi_vxlanhdr);
 }
 
 static uint32_t ndpi_is_valid_gre_tunnel(const struct pcap_pkthdr *header,
-                const u_char *packet, const u_int16_t ip_offset,
+                const u_char *packet, const u_int32_t ip_offset,
                 const u_int16_t ip_len) {
   uint32_t offset = ip_offset + ip_len;
   struct ndpi_gre_basehdr *grehdr = (struct ndpi_gre_basehdr*)&packet[offset];
@@ -2447,7 +2436,8 @@ struct ndpi_proto ndpi_workflow_process_packet(struct ndpi_workflow * workflow,
   int pyld_eth_len = 0;
   int check;
   u_int64_t time_ms;
-  u_int16_t ip_offset = 0, ip_len;
+  u_int32_t ip_offset = 0;
+  u_int16_t ip_len;
   u_int16_t frag_off = 0, vlan_id = 0;
   u_int8_t proto = 0, recheck_type;
   u_int8_t ip_ver, ppp_type;
@@ -2456,7 +2446,7 @@ struct ndpi_proto ndpi_workflow_process_packet(struct ndpi_workflow * workflow,
   /* counters */
   u_int8_t vlan_packet = 0;
 
-  *flow_risk = 0 /* NDPI_NO_RISK */;
+  ndpi_risk_bitmap_reset(flow_risk);
   *flow = NULL;
 
   memset(&nproto, '\0', sizeof(nproto));
@@ -2656,7 +2646,7 @@ struct ndpi_proto ndpi_workflow_process_packet(struct ndpi_workflow * workflow,
   /* check ether type */
   switch(type) {
   case ETH_P_VLAN:
-    if(ip_offset+4 >= (int)header->caplen)
+    if(ip_offset + 4 >= header->caplen)
       return(nproto);
     vlan_id = ((packet[ip_offset] << 8) + packet[ip_offset+1]) & 0xFFF;
     type = (packet[ip_offset+2] << 8) + packet[ip_offset+3];
@@ -2674,7 +2664,7 @@ struct ndpi_proto ndpi_workflow_process_packet(struct ndpi_workflow * workflow,
 
   case ETH_P_MPLS_UNI:
   case ETH_P_MPLS_MULTI:
-    if(ip_offset+4 >= (int)header->caplen)
+    if(ip_offset + 4 >= header->caplen)
       return(nproto);
     mpls.u32 = *((uint32_t *) &packet[ip_offset]);
     mpls.u32 = ntohl(mpls.u32);

@@ -35,7 +35,7 @@ jobs:
           sudo apt-get install -y libunwind-dev
           sudo apt-get install autoconf automake libtool pkg-config gettext flex bison libpcap-dev
           sudo apt-get install libgoogle-perftools-dev graphviz
-          go install github.com/google/pprof@latest
+          go install github.com/google/pprof@ca7c90aa472b60b06ab8fda5701b7e75a3a963bd
           sudo ln -s ${HOME}/go/bin/pprof /usr/bin/pprof
           pprof -h
       - name: Configure nDPI library

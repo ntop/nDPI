@@ -3,9 +3,6 @@
  *
  * Copyright (C) 2011-26 - ntop.org
  *
- * This file is part of nDPI, an open source deep packet inspection
- * library based on the OpenDPI and PACE technology by ipoque GmbH
- *
  * nDPI is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License as published by
  * the Free Software Foundation, either version 3 of the License, or
@@ -204,6 +201,10 @@ typedef enum {
   NDPI_MAX_RISK /* must be <= 63 due to (**) */
 } ndpi_risk_enum;
 
+/*
+  Bitmap of risks. Please do NOT access it directly (|, &, <<, == 0, ...) but use
+  only the ndpi_risk_bitmap_*() functions: the type will change to handle more risks
+*/
 typedef u_int64_t ndpi_risk; /* (**) */
 
 /*Used mainly by configuration */
@@ -826,6 +827,7 @@ typedef enum {
   NDPI_LRUCACHE_MSTEAMS,	/* NDPI_PROTOCOL_MSTEAMS */
   NDPI_LRUCACHE_FPC_DNS,	/* FPC DNS cache */
   NDPI_LRUCACHE_SIGNAL,		/* NDPI_PROTOCOL_SIGNAL (on top of STUN) */
+  NDPI_LRUCACHE_FTP,		/* FTP_DATA */
   NDPI_LRUCACHE_MAX		/* Last one! */
 } lru_cache_type;
 
@@ -867,6 +869,9 @@ struct ndpi_lru_cache {
 
 /* Ookla */
 #define NDPI_AGGRESSIVENESS_OOKLA_TLS			0x01 /* Enable detection over TLS (using ookla cache) */
+
+/* FTP */
+#define NDPI_AGGRESSIVENESS_FTP_DATA_CONTENT		0x01 /* Enable FTP_DATA detection via payload patterns (file magic, directory listings) */
 
 /* OpenVPN */
 #define NDPI_HEURISTICS_OPENVPN_OPCODE			0x01 /* Enable heuristic based on opcode frequency */
@@ -1038,6 +1043,8 @@ struct ndpi_flow_tcp_struct {
 
 /* ************************************************** */
 
+struct ndpi_quic_flow_state;
+
 struct ndpi_flow_udp_struct {
   /* NDPI_PROTOCOL_TFTP */
   u_int16_t tftp_stage:2,
@@ -1099,9 +1106,7 @@ struct ndpi_flow_udp_struct {
   u_int16_t netmotion_cid[2];
 
   /* NDPI_PROTOCOL_QUIC */
-  u_int8_t *quic_reasm_buf;
-  u_int8_t *quic_reasm_buf_bitmap;
-  u_int32_t quic_reasm_buf_last_pos;
+  struct ndpi_quic_flow_state *quic_state; /* Opaque, private to the QUIC dissector */
 #define QUIC_SERVER_CID_HEURISTIC_LENGTH	8
   u_int8_t quic_server_cid[QUIC_SERVER_CID_HEURISTIC_LENGTH];
   u_int8_t quic_client_last_byte;
@@ -1125,6 +1130,14 @@ struct ndpi_flow_udp_struct {
 
   /* NDPI_PROTOCOL_NTP*/
   u_int8_t ntp_stage;
+
+  /* Reserved for the state of the dissectors available only in the enterprise version.
+     Always present, to have the same flow layout in every build.
+     No pointers here: they would never be freed */
+  union {
+    u_int8_t data[16];
+    u_int64_t align; /* Force alignment */
+  } enterprise;
 };
 
 /* ************************************************** */
@@ -1490,9 +1503,9 @@ struct tls_heuristics {
   u_int8_t is_safari_tls:1, is_firefox_tls:1, is_chrome_tls:1, notused:5;
 };
 
-struct ndpi_risk_information {
+struct ndpi_risk_message {
   ndpi_risk_enum id;
-  char *info;
+  char *message;
 };
 
 struct ndpi_metadata_monitoring {
@@ -1588,6 +1601,12 @@ typedef struct {
   u_int8_t *data;
 } ndpi_private_serializer_buffer;
 
+/* Deserializer only: the current item, decoded once when the cursor reaches it */
+typedef struct {
+  int32_t key_size, value_size; /* < 0: truncated/invalid */
+  u_int8_t key_type, value_type, is_deserializer;
+} ndpi_private_deserializer_item;
+
 typedef struct {
   ndpi_private_serializer_status status;
   ndpi_private_serializer_buffer buffer;
@@ -1599,6 +1618,7 @@ typedef struct {
   u_int8_t inner_json;
   u_int8_t skip_header;
   ndpi_private_serializer_status snapshot;
+  ndpi_private_deserializer_item item;
 } ndpi_private_serializer;
 
 #define ndpi_private_deserializer ndpi_private_serializer
@@ -1611,7 +1631,7 @@ typedef struct {
  * is the alignment guarantee; the assertion below protects the storage size.
  */
 #ifdef NDPI_CFFI_PREPROCESSING
-typedef union { ndpi_private_serializer _alignment; char c[72]; } ndpi_serializer;
+typedef union { ndpi_private_serializer _alignment; char c[88]; } ndpi_serializer;
 #else
 typedef union { ndpi_private_serializer _alignment; char c[sizeof(ndpi_private_serializer)]; } ndpi_serializer;
 #endif
@@ -1800,7 +1820,7 @@ struct ndpi_flow_core_struct {
   u_int8_t ip_risk_mask_evaluated:1, host_risk_mask_evaluated:1, tree_risk_checked:1, _notused:5;
   ndpi_risk risk_mask; /* Stores the flow risk mask for flow peers */
   ndpi_risk risk, risk_shadow; /* Issues found with this flow [bitmask of ndpi_risk] */
-  struct ndpi_risk_information risk_infos[MAX_NUM_RISK_INFOS]; /* String that contains information about the risks found */
+  struct ndpi_risk_message risk_messages[MAX_NUM_RISK_INFOS]; /* String that contains information about the risks found */
   u_int8_t num_risk_infos;
   struct ndpi_dissector_bitmask excluded_dissectors_bitmask;
 

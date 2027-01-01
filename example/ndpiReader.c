@@ -264,7 +264,7 @@ struct ndpi_packet_trailer {
   ndpi_master_app_protocol proto;
   char name[16];
   u_int8_t flags;
-  ndpi_risk flow_risk;
+  u_int64_t flow_risk; /* First 64 risks: see ndpi_risk_bitmap_get_u64() */
   u_int16_t flow_score;
   u_int16_t flow_risk_info_len;
   char flow_risk_info[WIRESHARK_FLOW_RISK_INFO_SIZE];
@@ -922,7 +922,7 @@ flowGetBDMeanandVariance(struct ndpi_flow_info* flow) {
  * @brief Print help instructions
  */
 static void help(u_int long_help) {
-  printf("Welcome to nDPI %s\n\n", ndpi_revision());
+  printf("Welcome to nDPI %s [%s]\n\n", ndpi_revision(), ndpi_platform_str());
 
   printf("ndpiReader "
 #ifndef USE_DPDK
@@ -1204,7 +1204,7 @@ void extcap_config() {
 
   struct ndpi_proto_sorter *protos;
   u_int ndpi_num_supported_protocols;
-  int i;
+  int i, j;
   ndpi_proto_defaults_t *proto_defaults;
   struct ndpi_detection_module_struct *ndpi_str = ndpi_init_detection_module(NULL, license_type);
 
@@ -1231,14 +1231,17 @@ void extcap_config() {
 
   printf("value {arg=%d}{value=%d}{display=%s}{default=true}\n", argidx, (u_int32_t)-1, "No nDPI filtering");
 
-  for(i=0; i<(int) ndpi_num_supported_protocols; i++) {
-    protos[i].id = i;
-    ndpi_snprintf(protos[i].name, sizeof(protos[i].name), "%s", proto_defaults[i].protoName);
+  for(i=0, j=0; i<(int) ndpi_num_supported_protocols; i++) {
+    if(proto_defaults[i].protoName[0] == '\0')
+      continue; /* Unused id */
+    protos[j].id = i;
+    ndpi_snprintf(protos[j].name, sizeof(protos[j].name), "%s", proto_defaults[i].protoName);
+    j++;
   }
 
-  qsort(protos, ndpi_num_supported_protocols, sizeof(struct ndpi_proto_sorter), cmpProto);
+  qsort(protos, j, sizeof(struct ndpi_proto_sorter), cmpProto);
 
-  for(i=0; i<(int)ndpi_num_supported_protocols; i++)
+  for(i=0; i<j; i++)
     printf("value {arg=%d}{value=%d}{display=%s (%d)}{default=false}{enabled=true}\n", argidx, protos[i].id,
            protos[i].name, protos[i].id);
 
@@ -2637,7 +2640,7 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
     if(flow->http.filename[0] != '\0')
       fprintf(out, "[Filename: %s]", flow->http.filename);
 
-    if(flow->risk) {
+    if(!ndpi_risk_bitmap_is_empty(&flow->risk)) {
       u_int i;
       u_int16_t cli_score, srv_score;
       char risk_info[512];
@@ -2645,7 +2648,7 @@ static void printFlow(u_int32_t id, struct ndpi_flow_info *flow, u_int16_t threa
       fprintf(out, "[Risk: ");
 
       for(i=0; i<NDPI_MAX_RISK; i++)
-	if(NDPI_ISSET_BIT(flow->risk, i))
+	if(ndpi_risk_bitmap_is_set(&flow->risk, i))
 	  fprintf(out, "** %s **", ndpi_risk2str(i));
 
       fprintf(out, "]");
@@ -3753,7 +3756,7 @@ static void node_flow_risk_walker(const void *node, ndpi_VISIT which, int depth,
   __ndpi_unused_param(user_data);
 
   if((which == ndpi_preorder) || (which == ndpi_leaf)) { /* Avoid walking the same node multiple times */
-    if(f->risk) {
+    if(!ndpi_risk_bitmap_is_empty(&f->risk)) {
       u_int j;
 
       flows_with_risks++;
@@ -3761,7 +3764,7 @@ static void node_flow_risk_walker(const void *node, ndpi_VISIT which, int depth,
       for(j = 0; j < NDPI_MAX_RISK; j++) {
         ndpi_risk_enum r = (ndpi_risk_enum)j;
 
-        if(NDPI_ISSET_BIT(f->risk, r))
+        if(ndpi_risk_bitmap_is_set(&f->risk, r))
           risks_found++, risk_stats[r]++;
       }
     }
@@ -5117,7 +5120,9 @@ static void breakPcapLoop(u_int16_t thread_id) {
 #ifdef USE_DPDK
   dpdk_run_capture = 0;
 #else
-  if(ndpi_thread_info[thread_id].workflow->pcap_handle != NULL) {
+  if(ndpi_thread_info[thread_id].workflow != NULL &&
+     ndpi_thread_info[thread_id].workflow->pcap_handle != NULL)
+  {
     pcap_breakloop(ndpi_thread_info[thread_id].workflow->pcap_handle);
   }
 #endif
@@ -5358,7 +5363,7 @@ static void ndpi_process_packet(u_char *args,
     } else {
       trailer->flags = 0 | (2 << 2);
     }
-    trailer->flow_risk = htonl64(flow_risk);
+    trailer->flow_risk = htonl64(ndpi_risk_bitmap_get_u64(&flow_risk));
     trailer->flow_score = htons(ndpi_risk2score(flow_risk, &cli_score, &srv_score));
     trailer->flow_risk_info_len = ntohs(WIRESHARK_FLOW_RISK_INFO_SIZE);
     if(flow)

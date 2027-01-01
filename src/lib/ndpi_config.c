@@ -144,6 +144,7 @@ const struct cfg_param cfg_params[] = {
   { "tls",           "tls_blocks_show_timing",                  "disable", NULL, NULL, CFG_PARAM_ENABLE_DISABLE, __OFF(tls_blocks_show_timing), NULL },
   { "tls",           "subclassification_by_ip",                 "enable", NULL, NULL, CFG_PARAM_ENABLE_DISABLE, __OFF(tls_subclassification_by_ip), NULL },
   { "quic",          "subclassification",                       "enable", NULL, NULL, CFG_PARAM_ENABLE_DISABLE, __OFF(quic_subclassification_enabled), NULL },
+  { "quic",          "max_packets_extra_dissection",            "24", "0", "255", CFG_PARAM_INT, __OFF(quic_max_packets_extra_dissection), NULL },
 
   { "smtp",          "tls_dissection",                          "enable", NULL, NULL, CFG_PARAM_ENABLE_DISABLE, __OFF(smtp_opportunistic_tls_enabled), NULL },
 
@@ -152,6 +153,7 @@ const struct cfg_param cfg_params[] = {
   { "pop",           "tls_dissection",                          "enable", NULL, NULL, CFG_PARAM_ENABLE_DISABLE, __OFF(pop_opportunistic_tls_enabled), NULL },
 
   { "ftp",           "tls_dissection",                          "enable", NULL, NULL, CFG_PARAM_ENABLE_DISABLE, __OFF(ftp_opportunistic_tls_enabled), NULL },
+  { "ftp",           "dpi.aggressiveness",                      "0x01", "0", "1", CFG_PARAM_INT, __OFF(ftp_aggressiveness), NULL },
 
   { "sip",           "metadata.attribute.from",                 "enable", NULL, NULL, CFG_PARAM_ENABLE_DISABLE, __OFF(sip_attribute_from_enabled), NULL },
   { "sip",           "metadata.attribute.from_imsi",            "enable", NULL, NULL, CFG_PARAM_ENABLE_DISABLE, __OFF(sip_attribute_from_imsi_enabled), NULL },
@@ -281,6 +283,10 @@ const struct cfg_param cfg_params[] = {
   { NULL,            "lru.signal.size",                         "32768", "0", "16777215", CFG_PARAM_INT, __OFF(lru[NDPI_LRUCACHE_SIGNAL].num_entries), NULL },
   { NULL,            "lru.signal.ttl",                          "300", "0", "16777215", CFG_PARAM_INT, __OFF(lru[NDPI_LRUCACHE_SIGNAL].ttl), NULL },
   { NULL,            "lru.signal.scope",                        "0", "0", "1", CFG_PARAM_INT, __OFF(lru[NDPI_LRUCACHE_SIGNAL].scope), clbk_only_with_global_ctx },
+
+  { NULL,            "lru.ftp.size",                            "1024", "0", "16777215", CFG_PARAM_INT, __OFF(lru[NDPI_LRUCACHE_FTP].num_entries), NULL },
+  { NULL,            "lru.ftp.ttl",                             "60", "0", "16777215", CFG_PARAM_INT, __OFF(lru[NDPI_LRUCACHE_FTP].ttl), NULL },
+  { NULL,            "lru.ftp.scope",                           "0", "0", "1", CFG_PARAM_INT, __OFF(lru[NDPI_LRUCACHE_FTP].scope), clbk_only_with_global_ctx },
 
   { NULL, NULL, NULL, NULL, NULL, 0, -1, NULL },
 };
@@ -638,7 +644,8 @@ static u_int16_t __get_proto_id(const struct ndpi_detection_module_struct *ndpi_
   errno = 0;    /* To distinguish success/failure after call */
   val = strtol(proto_name_or_id, &endptr, 10);
   if(errno == 0 && *endptr == '\0' &&
-     (val >= 0 && val < (long)ndpi_str->num_internal_protocols)) {
+     (val >= 0 && val < (long)ndpi_str->num_internal_protocols) &&
+     ndpi_is_valid_protoId(ndpi_str, val) /* Skip unused ids */) {
     return val;
 
   }

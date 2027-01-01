@@ -39,12 +39,6 @@ static void ndpi_search_tls_wrapper(struct ndpi_detection_module_struct *ndpi_st
 
 /* **************************************** */
 
-#ifdef CUSTOM_NDPI_PROTOCOLS
-#include "../../../../ndpi-pro/nDPI-custom/protocols/tls_extn.c"
-#endif
-
-/* **************************************** */
-
 /*
   JA3
   https://engineering.salesforce.com/tls-fingerprinting-with-ja3-and-ja3s-247362855967
@@ -150,7 +144,7 @@ static int tls_set_mail_or_ftp_by_port(struct ndpi_detection_module_struct *ndpi
     proto = NDPI_PROTOCOL_MAIL_IMAPS;
   else if(sport == 995 || dport == 995)
     proto = NDPI_PROTOCOL_MAIL_POPS;
-  else if(sport == 990 || dport == 990)
+  else if(sport == 989 || dport == 989 || sport == 990 || dport == 990)
     proto = NDPI_PROTOCOL_FTPS;
   else
     return 0;
@@ -1039,7 +1033,9 @@ void processCertificateElements(struct ndpi_detection_module_struct *ndpi_struct
 				      packet->payload[i+2] & 0xFF,
 				      packet->payload[i+3] & 0xFF);
 		      } else if(len == 16 /* IPv6 */) {
-			struct in6_addr addr = *(struct in6_addr *)&packet->payload[i];
+			struct in6_addr addr;
+
+			memcpy(&addr, &packet->payload[i], sizeof(addr));
 			inet_ntop(AF_INET6, &addr, dNSName, sizeof(dNSName));
 		      } else {
 			/* Is that possibile? Better safe than sorry */
@@ -1434,6 +1430,15 @@ static const u_int8_t hello_retry_request_random[32] = {
   0xC2, 0xA2, 0x11, 0x16, 0x7A, 0xBB, 0x8C, 0x5E, 0x07, 0x9E, 0x09, 0xE2, 0xC8, 0xA8, 0x33, 0x9C
 };
 
+/* Is this (TLS, not DTLS) ServerHello handshake message a HelloRetryRequest? */
+int ndpi_tls_is_hello_retry_request(const u_int8_t *msg, u_int32_t msg_len) {
+  /* Version (2) and random (32) after the handshake header (4) */
+  return (msg_len >= 38) && (msg[0] == 0x02 /* Server Hello */) &&
+    (memcmp(&msg[6], hello_retry_request_random, sizeof(hello_retry_request_random)) == 0);
+}
+
+/* **************************************** */
+
 static int processHandshakeTLSBlock(struct ndpi_detection_module_struct *ndpi_struct,
 				    struct ndpi_flow_struct *flow) {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
@@ -1477,9 +1482,7 @@ static int processHandshakeTLSBlock(struct ndpi_detection_module_struct *ndpi_st
     break;
 
   case 0x02: /* Server Hello */
-    /* Version (2) and random (32) after the handshake header (4) */
-    is_hrr = !is_dtls && (packet->payload_packet_len >= 38) &&
-      (memcmp(&packet->payload[6], hello_retry_request_random, sizeof(hello_retry_request_random)) == 0);
+    is_hrr = !is_dtls && ndpi_tls_is_hello_retry_request(packet->payload, packet->payload_packet_len);
     flow->metadata.protos.tls_quic.hello_retry_request = is_hrr;
 
     flow->metadata.protos.tls_quic.server_hello_processed = 1;
@@ -1721,7 +1724,7 @@ static int ndpi_search_tls_payload_internal(struct ndpi_detection_module_struct 
 	 flow->core.tls_quic.alert = 0;
       }
 
-      u_int16_t const alert_len = ntohs(*(u_int16_t const *)&message->buffer[3]);
+      u_int16_t const alert_len = ntohs(get_u_int16_t(message->buffer, 3));
       if(alert_len == (u_int32_t)message->buffer_used - 5)
 	ndpi_int_tls_add_connection(ndpi_struct, flow);
     } else if(content_type == 0x16 /* Handshake */) {
@@ -1776,10 +1779,6 @@ static int ndpi_search_tls_payload_internal(struct ndpi_detection_module_struct 
 #ifdef DEBUG_TLS
       printf("[TLS] Processing Application Data [certificate_processed: %u][block_len: %u]\n",
 	     tls->certificate_processed, block_len);
-#endif
-
-#ifdef CUSTOM_NDPI_PROTOCOLS
-#include "../../../../ndpi-pro/nDPI-custom/protocols/tls_process.c"
 #endif
 
       /* Let's do a quick check to make sure this really looks like TLS */
@@ -1929,7 +1928,7 @@ int is_dtls(const u_int8_t *buf, u_int32_t buf_len, u_int32_t *block_len) {
 #endif
     return 0;
   }
-  *block_len = ntohs(*((u_int16_t*)&buf[11]));
+  *block_len = ntohs(get_u_int16_t(buf, 11));
 #ifdef DEBUG_TLS
   printf("[TLS] DTLS block len: %d\n", *block_len);
 #endif
@@ -2895,7 +2894,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
     printf("TLS [len: %u][handshake_type: %02X]\n", packet->payload_packet_len, handshake_type);
 #endif
 
-    tls_version = ntohs(*((u_int16_t*)&packet->payload[version_offset]));
+    tls_version = ntohs(get_u_int16_t(packet->payload, version_offset));
 
     if(handshake_type == 0x02 /* Server Hello */) {
       int rc;
@@ -2922,7 +2921,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
       if((offset+3) > packet->payload_packet_len)
 	return(0); /* Not found */
 
-      ja.server.num_ciphers = 1, ja.server.cipher[0] = ntohs(*((u_int16_t*)&packet->payload[offset]));
+      ja.server.num_ciphers = 1, ja.server.cipher[0] = ntohs(get_u_int16_t(packet->payload, offset));
 
       if(ndpi_struct->cfg.tls_cipher_enabled) {
         if((flow->metadata.protos.tls_quic.server_unsafe_cipher = ndpi_is_safe_ssl_cipher(ja.server.cipher[0])) != NDPI_CIPHER_SAFE) {
@@ -2947,9 +2946,9 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
       offset += 2 + 1;
 
       if((offset + 1) < packet->payload_packet_len)
-	tot_extension_len = ntohs(*((u_int16_t*)&packet->payload[offset]));
+        tot_extension_len = ntohs(get_u_int16_t(packet->payload, offset));
       else
-	tot_extension_len = 0;
+        tot_extension_len = 0;
 
 #ifdef DEBUG_TLS
       printf("TLS [server][tot_extension_len: %u]\n", tot_extension_len);
@@ -2962,8 +2961,8 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 
 	if((offset+4) > packet->payload_packet_len) break;
 
-	extension_id  = ntohs(*((u_int16_t*)&packet->payload[offset]));
-	extension_len = ntohs(*((u_int16_t*)&packet->payload[offset+2]));
+	extension_id  = ntohs(get_u_int16_t(packet->payload, offset));
+	extension_len = ntohs(get_u_int16_t(packet->payload, offset + 2));
 	if(offset+4+extension_len > packet->payload_packet_len) {
 	  break;
 	}
@@ -2979,7 +2978,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 
 	if(extension_id == 43 /* supported versions */) {
 	  if(extension_len >= 2) {
-	    u_int16_t tls_version = ntohs(*((u_int16_t*)&packet->payload[offset+4]));
+	    u_int16_t tls_version = ntohs(get_u_int16_t(packet->payload, offset + 4));
 
 #ifdef DEBUG_TLS
 	    printf("TLS [server] [TLS version: 0x%04X]\n", tls_version);
@@ -2990,7 +2989,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 	} else if(extension_id == 16 /* application_layer_protocol_negotiation (ALPN) */ &&
 	          offset + 6 < packet->payload_packet_len) {
 	  u_int16_t s_offset = offset+4;
-	  u_int16_t tot_alpn_len = ntohs(*((u_int16_t*)&packet->payload[s_offset]));
+	  u_int16_t tot_alpn_len = ntohs(get_u_int16_t(packet->payload, s_offset));
 	  char alpn_str[256];
 	  u_int16_t alpn_str_len = 0, i;
 
@@ -3110,8 +3109,8 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 #endif
 
 	    if(extension_len >= 5) { /* ServerHello KeyShareEntry; not HRR selected_group */
-	      u_int16_t group_id     = ntohs(*((u_int16_t*)&(packet->payload[extn_offset])));
-	      u_int16_t key_extn_len = ntohs(*((u_int16_t*)&(packet->payload[extn_offset + 2])));
+	      u_int16_t group_id     = ntohs(get_u_int16_t(packet->payload, extn_offset));
+	      u_int16_t key_extn_len = ntohs(get_u_int16_t(packet->payload, extn_offset + 2));
 #ifdef DEBUG_TLS
 	      printf("\t[%02X %02X][extn_offset: %u][group_id: %u][key_extn_len: %u]\n",
 		     (packet->payload[extn_offset] & 0xFF),
@@ -3257,7 +3256,8 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 #endif
 	if((session_id_len+base_offset+cookie_len+4) > packet->payload_packet_len)
 	  return(0); /* Not found */
-	cipher_len = ntohs(*((u_int16_t*)&packet->payload[base_offset+session_id_len+cookie_len+2]));
+	cipher_len = ntohs(get_u_int16_t(packet->payload,
+                                   base_offset + session_id_len + cookie_len + 2));
 	cipher_offset = base_offset + session_id_len + cookie_len + 4;
       }
 
@@ -3269,8 +3269,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 	u_int8_t safari_ciphers = 0, chrome_ciphers = 0, this_is_not_safari = 0, looks_like_safari_on_big_sur = 0;
 
 	for(i=0; i<cipher_len;) {
-	  u_int16_t *id = (u_int16_t*)&packet->payload[cipher_offset+i];
-	  u_int16_t cipher_id = ntohs(*id);
+	  u_int16_t cipher_id = ntohs(get_u_int16_t(packet->payload, cipher_offset + i));
 
 	  if(cipher_offset+i+1 < packet->payload_packet_len &&
 	     ((packet->payload[cipher_offset+i] != packet->payload[cipher_offset+i+1]) ||
@@ -3386,7 +3385,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 	offset += compression_len;
 
 	if(offset+1 < total_len) {
-	  extensions_len = ntohs(*((u_int16_t*)&packet->payload[offset]));
+	  extensions_len = ntohs(get_u_int16_t(packet->payload, offset));
 	  offset += 2;
 
 #ifdef DEBUG_TLS
@@ -3400,10 +3399,10 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 		  offset+extension_offset+4 <= total_len) {
 	      u_int16_t extension_id, extension_len, extn_off = offset+extension_offset;
 
-	      extension_id = ntohs(*((u_int16_t*)&packet->payload[offset+extension_offset]));
+	      extension_id = ntohs(get_u_int16_t(packet->payload, offset + extension_offset));
 	      extension_offset += 2;
 
-	      extension_len = ntohs(*((u_int16_t*)&packet->payload[offset+extension_offset]));
+	      extension_len = ntohs(get_u_int16_t(packet->payload, offset + extension_offset));
 	      extension_offset += 2;
 
 #ifdef DEBUG_TLS
@@ -3579,7 +3578,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 
 		if((s_offset+extension_len-2) <= total_len) {
 		  for(i=0; i<(u_int32_t)extension_len-2 && s_offset + i + 1 < total_len; i += 2) {
-		    u_int16_t s_group = ntohs(*((u_int16_t*)&packet->payload[s_offset+i]));
+		    u_int16_t s_group = ntohs(get_u_int16_t(packet->payload, s_offset + i));
 
 #ifdef DEBUG_TLS
 		    printf("Client TLS [Group: %u/0x%04X]\n", s_group, s_group);
@@ -3613,7 +3612,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 #endif
 		if((s_offset+extension_len-1) <= total_len) {
 		  for(i=0; i<(u_int32_t)extension_len-1 && s_offset+i < total_len; i++) {
-		    u_int8_t s_group = packet->payload[s_offset+i];
+		    u_int8_t s_group = get_u_int8_t(packet->payload, s_offset + i);
 
 #ifdef DEBUG_TLS
 		    printf("Client TLS [EllipticCurveFormat: %u]\n", s_group);
@@ -3637,7 +3636,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 	      } else if(extension_id == 13 /* signature algorithms */ &&
 	                offset+extension_offset+1 < total_len) {
 		int s_offset = offset+extension_offset, safari_signature_algorithms = 0, id;
-		u_int16_t tot_signature_algorithms_len = ntohs(*((u_int16_t*)&packet->payload[s_offset]));
+		u_int16_t tot_signature_algorithms_len = ntohs(get_u_int16_t(packet->payload, s_offset));
 
 #ifdef DEBUG_TLS
 		printf("Client TLS [SIGNATURE_ALGORITHMS: block_len=%u/len=%u]\n", extension_len, tot_signature_algorithms_len);
@@ -3647,7 +3646,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 		tot_signature_algorithms_len = ndpi_min((sizeof(ja.client.signature_algorithms_str) / 2) - 1, tot_signature_algorithms_len);
 
 		for(i=0, id=0; i<tot_signature_algorithms_len && s_offset+i+1<total_len; i += 2)
-		  ja.client.signature_algorithm[id++] = ntohs(*(u_int16_t*)&packet->payload[s_offset+i]);
+		  ja.client.signature_algorithm[id++] = ntohs(get_u_int16_t(packet->payload, s_offset + i));
 
 		ja.client.num_signature_algorithms = id;
 
@@ -3662,7 +3661,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 	          int chrome_signature_algorithms = 0, duplicate_found = 0, last_signature = 0;
 
                   for(i=0; i<tot_signature_algorithms_len && s_offset + (int)i + 2 < packet->payload_packet_len; i+=2) {
-                    u_int16_t signature_algo = (u_int16_t)ntohs(*((u_int16_t*)&packet->payload[s_offset+i]));
+                    u_int16_t signature_algo = (u_int16_t)ntohs(get_u_int16_t(packet->payload, s_offset + i));
 
                     if(last_signature == signature_algo) {
                       /* Consecutive duplication */
@@ -3674,7 +3673,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 
                       for(j=0; j<tot_signature_algorithms_len; j+=2) {
                         if(j != i && s_offset + (int)j + 2 < packet->payload_packet_len) {
-                          u_int16_t j_signature_algo = (u_int16_t)ntohs(*((u_int16_t*)&packet->payload[s_offset+j]));
+                          u_int16_t j_signature_algo = (u_int16_t)ntohs(get_u_int16_t(packet->payload, s_offset + j));
 
                           if((signature_algo == j_signature_algo)
                              && (i < j) /* Don't skip both of them */) {
@@ -3771,7 +3770,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 	      } else if(extension_id == 16 /* application_layer_protocol_negotiation */ &&
 	                offset+extension_offset+1 < total_len) {
 		u_int16_t s_offset = offset+extension_offset;
-		u_int16_t tot_alpn_len = ntohs(*((u_int16_t*)&packet->payload[s_offset]));
+		u_int16_t tot_alpn_len = ntohs(get_u_int16_t(packet->payload, s_offset));
 		char alpn_str[256];
 		u_int16_t alpn_str_len = 0, i;
 
@@ -3782,7 +3781,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 		tot_alpn_len += s_offset;
 
 		while(s_offset < tot_alpn_len && s_offset < total_len) {
-		  u_int8_t alpn_i, alpn_len = packet->payload[s_offset++];
+		  u_int8_t alpn_i, alpn_len = get_u_int8_t(packet->payload, s_offset++);
 
 		  if((s_offset + alpn_len) <= tot_alpn_len &&
 		     (s_offset + alpn_len) <= total_len) {
@@ -3870,7 +3869,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 		  s_offset++;
 
 		  for(j=0; j+1<version_len && s_offset + j + 1 < packet->payload_packet_len; j += 2) {
-		    u_int16_t tls_version = ntohs(*((u_int16_t*)&packet->payload[s_offset+j]));
+		    u_int16_t tls_version = ntohs(get_u_int16_t(packet->payload, s_offset + j));
 		    u_int8_t unknown_tls_version;
 
 #ifdef DEBUG_TLS
@@ -3918,7 +3917,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 		  if(s_offset+1 >= total_len) {
 		    final_offset = 0; /* Force skipping extension */
 		  } else {
-		    u_int16_t seq_len = ntohs(*((u_int16_t*)&packet->payload[s_offset]));
+		    u_int16_t seq_len = ntohs(get_u_int16_t(packet->payload, s_offset));
 		    s_offset += 2;
 	            final_offset = ndpi_min(total_len, s_offset + seq_len);
 		  }
@@ -3932,8 +3931,8 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
                   if(!using_var_int) {
 		    if(s_offset+3 >= final_offset)
 		      break;
-		    param_type = ntohs(*((u_int16_t*)&packet->payload[s_offset]));
-		    param_len = ntohs(*((u_int16_t*)&packet->payload[s_offset + 2]));
+		    param_type = ntohs(get_u_int16_t(packet->payload, s_offset));
+		    param_len = ntohs(get_u_int16_t(packet->payload, s_offset + 2));
 		    s_offset += 4;
 		  } else {
 		    if(s_offset >= final_offset ||
@@ -3988,7 +3987,7 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
 
 		if(extn_offset + extension_len <= total_len) {
 #ifdef DEBUG_TLS
-                  u_int16_t key_share_extn_len = ntohs(*((u_int16_t*)&(packet->payload[extn_offset])));
+                  u_int16_t key_share_extn_len = ntohs(get_u_int16_t(packet->payload, extn_offset));
 
                   printf("[key_share] [len=%u][key_share_extn_len: %u][%02X %02X]\n",
                          extension_len, key_share_extn_len,
@@ -3999,8 +3998,8 @@ int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
                   extn_offset += 2;
 
                   while(extn_offset + 4 < extn_end) {
-                    u_int16_t group_id     = ntohs(*((u_int16_t*)&(packet->payload[extn_offset])));
-                    u_int16_t key_extn_len = ntohs(*((u_int16_t*)&(packet->payload[extn_offset + 2])));
+                    u_int16_t group_id     = ntohs(get_u_int16_t(packet->payload, extn_offset));
+                    u_int16_t key_extn_len = ntohs(get_u_int16_t(packet->payload, extn_offset + 2));
 
   #ifdef DEBUG_TLS
                     printf("\t[%02X %02X][extn_offset: %u][group_id: %u][key_extn_len: %u]\n",
@@ -4182,8 +4181,4 @@ void init_tls_dissector(struct ndpi_detection_module_struct *ndpi_struct) {
                      2,
                      NDPI_PROTOCOL_TLS,
                      NDPI_PROTOCOL_DTLS);
-
-#ifdef CUSTOM_NDPI_PROTOCOLS
-  #include "../../../../ndpi-pro/nDPI-custom/protocols/tls_init.c"
-#endif
 }

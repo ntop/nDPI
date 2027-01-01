@@ -763,6 +763,19 @@ static void ndpi_http_parse_subprotocol(struct ndpi_detection_module_struct *ndp
     update_category_and_breed(ndpi_struct, flow);
   }
 
+  /* Samsung MagicInfo (digital signage server, HTTP on TCP/7001):
+     displays poll the server on /MagicInfo/ URLs, the Remote Management
+     server is under /RMServer/ and the server replies with
+     "Server: MagicInfo Premium Server" */
+  if(flow->core.detected_protocol_stack[1] == NDPI_PROTOCOL_UNKNOWN &&
+     ((flow->metadata.http.url != NULL &&
+       (strstr(flow->metadata.http.url, "/MagicInfo/") != NULL ||
+        strstr(flow->metadata.http.url, "/RMServer/") != NULL)) ||
+      (packet->server_line.len >= 9 && strncmp((const char *)packet->server_line.ptr, "MagicInfo", 9) == 0))) {
+    ndpi_set_detected_protocol(ndpi_struct, &flow->core, NDPI_PROTOCOL_SAMSUNG_MAGICINFO, master_protocol, NDPI_CONFIDENCE_DPI);
+    update_category_and_breed(ndpi_struct, flow);
+  }
+
   if(flow->core.detected_protocol_stack[1] == NDPI_PROTOCOL_UNKNOWN &&
      flow->metadata.http.url != NULL &&
      strstr(flow->metadata.http.url, "micloud.xiaomi.net") != NULL) {

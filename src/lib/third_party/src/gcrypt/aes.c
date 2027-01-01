@@ -154,26 +154,26 @@ static void aes_gen_tables( void )
 #define AES_FT2(idx) FT2[idx]
 #define AES_FT3(idx) FT3[idx]
 
-void mbedtls_aes_init( mbedtls_aes_context *ctx )
+void mbedtls_aes_init(struct mbedtls_aes_context *ctx )
 {
     AES_VALIDATE( ctx != NULL );
 
-    memset( ctx, 0, sizeof( mbedtls_aes_context ) );
+    memset( ctx, 0, sizeof( struct mbedtls_aes_context ) );
 }
 
-void mbedtls_aes_free( mbedtls_aes_context *ctx )
+void mbedtls_aes_free( struct mbedtls_aes_context *ctx )
 {
     if( ctx == NULL )
         return;
 
-    // mbedtls_platform_zeroize( ctx, sizeof( mbedtls_aes_context ) );
+    // mbedtls_platform_zeroize( ctx, sizeof( struct mbedtls_aes_context ) );
 }
 
 
 /*
  * AES key schedule (encryption)
  */
-int mbedtls_aes_setkey_enc( mbedtls_aes_context *ctx, const unsigned char *key,
+int mbedtls_aes_setkey_enc( struct mbedtls_aes_context *ctx, const unsigned char *key,
                     unsigned int keybits )
 {
     unsigned int i;
@@ -283,11 +283,11 @@ int mbedtls_aes_setkey_enc( mbedtls_aes_context *ctx, const unsigned char *key,
 /*
  * AES key schedule (decryption)
  */
-int mbedtls_aes_setkey_dec( mbedtls_aes_context *ctx, const unsigned char *key,
+int mbedtls_aes_setkey_dec( struct mbedtls_aes_context *ctx, const unsigned char *key,
                     unsigned int keybits )
 {
     int i, j, ret;
-    mbedtls_aes_context cty;
+    struct mbedtls_aes_context cty;
     uint32_t *RK;
     uint32_t *SK;
 
@@ -394,7 +394,7 @@ exit:
 /*
  * AES-ECB block encryption
  */
-int mbedtls_internal_aes_encrypt( mbedtls_aes_context *ctx,
+int mbedtls_internal_aes_encrypt( struct mbedtls_aes_context *ctx,
                                   const unsigned char input[16],
                                   unsigned char output[16] )
 {
@@ -442,7 +442,7 @@ int mbedtls_internal_aes_encrypt( mbedtls_aes_context *ctx,
 /*
  * AES-ECB block decryption
  */
-int mbedtls_internal_aes_decrypt( mbedtls_aes_context *ctx,
+int mbedtls_internal_aes_decrypt( struct mbedtls_aes_context *ctx,
                                   const unsigned char input[16],
                                   unsigned char output[16] )
 {
@@ -491,7 +491,7 @@ int mbedtls_internal_aes_decrypt( mbedtls_aes_context *ctx,
 /*
  * AES-ECB block encryption/decryption
  */
-int mbedtls_aes_crypt_ecb( mbedtls_aes_context *ctx,
+int mbedtls_aes_crypt_ecb( struct mbedtls_aes_context *ctx,
                            int mode,
                            const unsigned char input[16],
                            unsigned char output[16] )

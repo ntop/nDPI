@@ -249,10 +249,10 @@ int quic_len(const uint8_t *buf, uint64_t *value)
     (*value) &= 0x3F;
     return 1;
   case 1:
-    *value = ntohs(*(uint16_t *)buf) & 0x3FFF;
+    *value = ntohs(get_u_int16_t(buf, 0)) & 0x3FFF;
     return 2;
   case 2:
-    *value = ntohl(*(uint32_t *)buf) & 0x3FFFFFFF;
+    *value = ntohl(get_u_int32_t(buf, 0)) & 0x3FFFFFFF;
     return 4;
   case 3:
     *value = ndpi_ntohll(get_u_int64_t(buf, 0)) & 0x3FFFFFFFFFFFFFFF;
@@ -281,8 +281,8 @@ int quic_len_buffer_still_required(uint8_t value)
 static uint16_t gquic_get_u16(const uint8_t *buf, uint32_t version)
 {
   if(version >= V_Q039)
-    return ntohs(*(uint16_t *)buf);
-  return le16toh(*(uint16_t *)buf);
+    return ntohs(get_u_int16_t(buf, 0));
+  return le16toh(get_u_int16_t(buf, 0));
 }
 
 
@@ -725,6 +725,25 @@ static uint8_t *decrypt_initial_packet(struct ndpi_detection_module_struct *ndpi
    fully reassembled only once every bit up to its declared length is set,
    i.e. there are no gaps left. */
 
+/* Room for a ClientHello spread across a couple of full-MTU packets. */
+#define QUIC_REASM_CAPACITY	4096
+
+/* Per-flow state, allocated only when needed (i.e. when the ClientHello
+   needs to be reassembled) and freed via ndpi_quic_free_flow_state() */
+struct ndpi_quic_flow_state {
+  u_int32_t reasm_buf_last_pos;
+  u_int8_t reasm_buf_bitmap[QUIC_REASM_CAPACITY / 8];
+  u_int8_t reasm_buf[QUIC_REASM_CAPACITY];
+};
+
+void ndpi_quic_free_flow_state(struct ndpi_flow_struct *flow)
+{
+  if(flow->metadata.l4.udp.quic_state) {
+    ndpi_free(flow->metadata.l4.udp.quic_state);
+    flow->metadata.l4.udp.quic_state = NULL;
+  }
+}
+
 static void quic_reasm_bitmap_mark_received(u_int8_t *bitmap, u_int32_t bitmap_size,
 					     u_int32_t pos, u_int32_t len)
 {
@@ -756,35 +775,30 @@ static int quic_reasm_add_fragment(struct ndpi_flow_struct *flow, const u_int8_t
 				   uint64_t frag_len, uint64_t frag_offset,
 				   const u_int8_t **buf, u_int64_t *buf_len)
 {
-  /* Room for a ClientHello spread across a couple of full-MTU packets. */
-  const u_int32_t reasm_capacity = 4096;
-  const u_int32_t reasm_bitmap_capacity = reasm_capacity / 8;
   const uint64_t frag_end = frag_offset + frag_len;
+  struct ndpi_quic_flow_state *st = flow->metadata.l4.udp.quic_state;
 
-  if(!flow->metadata.l4.udp.quic_reasm_buf) {
-    flow->metadata.l4.udp.quic_reasm_buf = (u_int8_t *)ndpi_malloc(reasm_capacity);
-    flow->metadata.l4.udp.quic_reasm_buf_bitmap = (u_int8_t *)ndpi_calloc(reasm_bitmap_capacity, sizeof(u_int8_t));
-    if(!flow->metadata.l4.udp.quic_reasm_buf || !flow->metadata.l4.udp.quic_reasm_buf_bitmap) {
-      ndpi_free(flow->metadata.l4.udp.quic_reasm_buf);
-      flow->metadata.l4.udp.quic_reasm_buf = NULL;
-      ndpi_free(flow->metadata.l4.udp.quic_reasm_buf_bitmap);
-      flow->metadata.l4.udp.quic_reasm_buf_bitmap = NULL;
+  if(!st) {
+    st = (struct ndpi_quic_flow_state *)ndpi_malloc(sizeof(*st));
+    if(!st)
       return -1; /* Memory error */
-    }
-    flow->metadata.l4.udp.quic_reasm_buf_last_pos = 0;
+    /* No need to zero the buffer: the bitmap tracks which bytes are valid */
+    st->reasm_buf_last_pos = 0;
+    memset(st->reasm_buf_bitmap, '\0', sizeof(st->reasm_buf_bitmap));
+    flow->metadata.l4.udp.quic_state = st;
   }
 
-  if(frag_end > reasm_capacity)
+  if(frag_end > QUIC_REASM_CAPACITY)
     return -3; /* Buffer too small */
 
-  memcpy(&flow->metadata.l4.udp.quic_reasm_buf[frag_offset], frag, frag_len);
-  quic_reasm_bitmap_mark_received(flow->metadata.l4.udp.quic_reasm_buf_bitmap, reasm_bitmap_capacity,
+  memcpy(&st->reasm_buf[frag_offset], frag, frag_len);
+  quic_reasm_bitmap_mark_received(st->reasm_buf_bitmap, sizeof(st->reasm_buf_bitmap),
 				  (u_int32_t)frag_offset, (u_int32_t)frag_len);
-  if(frag_end > flow->metadata.l4.udp.quic_reasm_buf_last_pos)
-    flow->metadata.l4.udp.quic_reasm_buf_last_pos = (u_int32_t)frag_end;
+  if(frag_end > st->reasm_buf_last_pos)
+    st->reasm_buf_last_pos = (u_int32_t)frag_end;
 
-  *buf = flow->metadata.l4.udp.quic_reasm_buf;
-  *buf_len = flow->metadata.l4.udp.quic_reasm_buf_last_pos;
+  *buf = st->reasm_buf;
+  *buf_len = st->reasm_buf_last_pos;
   return 0;
 }
 
@@ -803,11 +817,13 @@ static int quic_tls_handshake_msg_is_complete(const u_int8_t *buf, uint64_t buf_
 
 static int quic_ch_reassembly_pending(struct ndpi_flow_struct *flow)
 {
-  if(!flow->metadata.l4.udp.quic_reasm_buf)
+  const struct ndpi_quic_flow_state *st = flow->metadata.l4.udp.quic_state;
+
+  if(!st)
     return 0;
 
-  if(quic_reasm_bitmap_is_full(flow->metadata.l4.udp.quic_reasm_buf_bitmap, flow->metadata.l4.udp.quic_reasm_buf_last_pos) &&
-     quic_tls_handshake_msg_is_complete(flow->metadata.l4.udp.quic_reasm_buf, flow->metadata.l4.udp.quic_reasm_buf_last_pos))
+  if(quic_reasm_bitmap_is_full(st->reasm_buf_bitmap, st->reasm_buf_last_pos) &&
+     quic_tls_handshake_msg_is_complete(st->reasm_buf, st->reasm_buf_last_pos))
     return 0;
 
   return 1;
@@ -837,7 +853,7 @@ static const uint8_t *quic_get_reassembled_crypto_data(struct ndpi_detection_mod
     return NULL;
   }
 
-  if(quic_reasm_bitmap_is_full(flow->metadata.l4.udp.quic_reasm_buf_bitmap, *crypto_data_len) &&
+  if(quic_reasm_bitmap_is_full(flow->metadata.l4.udp.quic_state->reasm_buf_bitmap, *crypto_data_len) &&
      quic_tls_handshake_msg_is_complete(crypto_data, *crypto_data_len)) {
     NDPI_LOG_DBG2(ndpi_struct, "Reassembler completed!\n");
     return crypto_data;
@@ -848,7 +864,7 @@ static const uint8_t *quic_get_reassembled_crypto_data(struct ndpi_detection_mod
 }
 
 const uint8_t *get_crypto_data(struct ndpi_detection_module_struct *ndpi_struct,
-			       struct ndpi_flow_struct *flow,
+			       struct ndpi_flow_struct *flow, int role,
 			       u_int8_t *clear_payload, uint32_t clear_payload_len,
 			       uint64_t *crypto_data_len)
 {
@@ -857,6 +873,8 @@ const uint8_t *get_crypto_data(struct ndpi_detection_module_struct *ndpi_struct,
   uint8_t first_nonzero_payload_byte, offset_len;
   uint64_t unused, frag_offset, frag_len;
   u_int32_t version = flow->metadata.protos.tls_quic.quic_version;
+
+  __ndpi_unused_param(role);
 
   counter = 0;
   while(counter < clear_payload_len && clear_payload[counter] == 0)
@@ -1042,10 +1060,12 @@ static uint8_t *get_clear_payload(struct ndpi_detection_module_struct *ndpi_stru
 }
 
 void process_tls(struct ndpi_detection_module_struct *ndpi_struct,
-		 struct ndpi_flow_struct *flow,
+		 struct ndpi_flow_struct *flow, int role,
 		 const u_int8_t *crypto_data, uint32_t crypto_data_len)
 {
   struct ndpi_packet_struct *packet = &ndpi_struct->packet;
+
+  __ndpi_unused_param(role);
 
   /* Overwriting packet payload */
   u_int16_t p_len;
@@ -1093,7 +1113,7 @@ void process_chlo(struct ndpi_detection_module_struct *ndpi_struct,
     NDPI_LOG_DBG(ndpi_struct, "Unexpected handshake message");
     return;
   }
-  num_tags = le16toh(*(uint16_t *)&crypto_data[4]);
+  num_tags = le16toh(get_u_int16_t(crypto_data, 4));
 
   tag_offset_start = 8 + 8 * num_tags;
   prev_offset = 0;
@@ -1101,7 +1121,7 @@ void process_chlo(struct ndpi_detection_module_struct *ndpi_struct,
     if(8 + 8 * i + 8 >= crypto_data_len)
       break;
     tag = &crypto_data[8 + 8 * i];
-    offset = le32toh(*((u_int32_t *)&crypto_data[8 + 8 * i + 4]));
+    offset = le32toh(get_u_int32_t(crypto_data, 8 + 8 * i + 4));
     if(prev_offset > offset)
       break;
     len = offset - prev_offset;
@@ -1153,7 +1173,7 @@ void process_chlo(struct ndpi_detection_module_struct *ndpi_struct,
     if(memcmp(tag, "ICSL", 4) == 0 && len >= 4) {
       u_int icsl_offset = tag_offset_start + prev_offset;
 
-      flow->metadata.protos.tls_quic.quic_idle_timeout_sec = le32toh((*(uint32_t *)&crypto_data[icsl_offset]));
+      flow->metadata.protos.tls_quic.quic_idle_timeout_sec = le32toh(get_u_int32_t(crypto_data, icsl_offset));
       NDPI_LOG_DBG2(ndpi_struct, "ICSL: %d\n", flow->metadata.protos.tls_quic.quic_idle_timeout_sec);
       icsl_found = 1;
 
@@ -1262,7 +1282,7 @@ static int may_be_0rtt(struct ndpi_detection_module_struct *ndpi_struct,
   pub_bit3 = ((first_byte & 0x20) != 0);
   pub_bit4 = ((first_byte & 0x10) != 0);
 
-  *version = ntohl(*((u_int32_t *)&packet->payload[1]));
+  *version = ntohl(get_u_int32_t(packet->payload, 1));
 
   /* IETF versions, Long header, fixed bit (ignore QUIC-bit-greased case), 0RTT */
 
@@ -1329,12 +1349,12 @@ static int may_be_initial_pkt(struct ndpi_detection_module_struct *ndpi_struct,
 
   *version = 0;
   if(pub_bit1) {
-    *version = ntohl(*((u_int32_t *)&packet->payload[1]));
+    *version = ntohl(get_u_int32_t(packet->payload, 1));
   } else if(pub_bit5 && !pub_bit2) {
     if(!pub_bit8) {
       NDPI_LOG_DBG2(ndpi_struct, "Packet without version\n")
 	} else {
-      *version = ntohl(*((u_int32_t *)&packet->payload[9]));
+      *version = ntohl(get_u_int32_t(packet->payload, 9));
     }
   }
   if(!is_version_valid(*version)) {
@@ -1522,7 +1542,7 @@ static int is_vn(struct ndpi_detection_module_struct *ndpi_struct)
     return 0;
   }
 
-  version = ntohl(*((u_int32_t *)&packet->payload[1]));
+  version = ntohl(get_u_int32_t(packet->payload, 1));
   if(version != 0) {
     NDPI_LOG_DBG2(ndpi_struct, "Invalid version 0x%x\n", version);
     return 0;
@@ -1702,7 +1722,7 @@ static void ndpi_search_quic(struct ndpi_detection_module_struct *ndpi_struct,
   /*
    * 5) Extract Crypto Data from the Payload
    */
-  crypto_data = get_crypto_data(ndpi_struct, flow,
+  crypto_data = get_crypto_data(ndpi_struct, flow, QUIC_ROLE_CLIENT,
 				clear_payload, clear_payload_len,
 				&crypto_data_len);
 
@@ -1713,7 +1733,7 @@ static void ndpi_search_quic(struct ndpi_detection_module_struct *ndpi_struct,
     if(!is_version_with_tls(version)) {
       process_chlo(ndpi_struct, flow, crypto_data, crypto_data_len);
     } else {
-      process_tls(ndpi_struct, flow, crypto_data, crypto_data_len);
+      process_tls(ndpi_struct, flow, QUIC_ROLE_CLIENT, crypto_data, crypto_data_len);
     }
   }
   if(is_version_with_encrypted_header(version)) {
@@ -1723,8 +1743,9 @@ static void ndpi_search_quic(struct ndpi_detection_module_struct *ndpi_struct,
   /*
    * 7) We need to process other packets than (the first) ClientHello/CHLO?
    */
-  if(eval_extra_processing(ndpi_struct, flow)) {
-    flow->core.max_extra_packets_to_check = 24; /* TODO */
+  if(ndpi_struct->cfg.quic_max_packets_extra_dissection > 0 &&
+     eval_extra_processing(ndpi_struct, flow)) {
+    flow->core.max_extra_packets_to_check = ndpi_struct->cfg.quic_max_packets_extra_dissection;
     flow->core.extra_packets_func = ndpi_search_quic_extra;
   } else if(!crypto_data) {
     NDPI_EXCLUDE_DISSECTOR(ndpi_struct, flow);

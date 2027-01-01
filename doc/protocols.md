@@ -1646,9 +1646,9 @@ References: [ITU-T H.248:](https://www.itu.int/rec/T-REC-H.248.1)
 
 <a id="proto-182"></a>
 
-## `NDPI_PROTOCOL_RESP` {#ndpi-protocol-resp}
+## `NDPI_PROTOCOL_REDIS` {#ndpi-protocol-redis}
 
-RESP (REdis Serialization Protocol) is the wire protocol used by Redis clients to communicate with Redis servers. It's a simple, text-based protocol designed for high performance.
+Redis (Remote Dictionary Server) is an open-source/source-available in-memory key–value database and data structure store, widely used for sub-millisecond caching, session storage, messaging, and search/vector workloads.
 
 References: [Redis Protocol Specs:](https://redis.io/docs/reference/protocol-spec/)
 
@@ -4556,3 +4556,12 @@ References: [Wikipedia:](https://en.wikipedia.org/wiki/Layer_2_Tunneling_Protoco
 Anthropic is an AI safety and research company. This protocol covers its services, including the Claude AI assistant (claude.ai, claude.com), the Claude API (api.anthropic.com) and related content domains.
 
 References: [Anthropic official site:](https://www.anthropic.com/)
+
+
+<a id="proto-500"></a>
+
+## `NDPI_PROTOCOL_SAMSUNG_MAGICINFO` {#ndpi-protocol-samsung-magicinfo}
+
+Samsung MagicInfo is a digital signage content and device management solution. Samsung displays and players poll the MagicInfo Server over HTTP (default TCP port 7001; 7002 for HTTPS) to receive content schedules and remote management commands.
+
+References: [Samsung MagicInfo:](https://www.samsung.com/business/display-solutions/magicinfo/)

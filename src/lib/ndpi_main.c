@@ -682,6 +682,37 @@ static void load_default_ports(struct ndpi_detection_module_struct *ndpi_str)
 
 /* ********************************************************************************** */
 
+/* Be sure that `ndpi_str->proto_defaults[]` has (at least) `num` entries */
+static int grow_proto_defaults(struct ndpi_detection_module_struct *ndpi_str, u_int32_t num) {
+  int new_num;
+  ndpi_proto_defaults_t *new_ptr;
+
+  /* There is no real limit on protocols number/id; the hard limit being the u_int16_t
+     data type used for the ids...
+  */
+
+  if(num <= ndpi_str->proto_defaults_num_allocated)
+    return 0;
+
+  new_num = ndpi_max(512, ndpi_nearest_power_of_two(num));
+  new_num = ndpi_min(new_num, 65535); /* ndpi_str->proto_defaults_num_allocated is uint16_t */
+  new_ptr = ndpi_realloc(ndpi_str->proto_defaults,
+                         new_num * sizeof(ndpi_proto_defaults_t));
+  if(!new_ptr) {
+    NDPI_LOG_DBG(ndpi_str, "Realloc error\n");
+    return -1;
+  }
+
+  memset(&new_ptr[ndpi_str->proto_defaults_num_allocated], '\0',
+         sizeof(ndpi_proto_defaults_t) * (new_num - ndpi_str->proto_defaults_num_allocated));
+  ndpi_str->proto_defaults = new_ptr;
+  ndpi_str->proto_defaults_num_allocated = new_num;
+
+  return 0;
+}
+
+/* ********************************************************************************** */
+
 int ndpi_set_proto_defaults(struct ndpi_detection_module_struct *ndpi_str,
 			    u_int8_t is_cleartext, u_int8_t is_app_protocol,
 			    ndpi_protocol_breed_t breed,
@@ -694,28 +725,8 @@ int ndpi_set_proto_defaults(struct ndpi_detection_module_struct *ndpi_str,
 			    u_int8_t partialClassificationCanChange) {
   int j;
 
-  /* There is no real limit on protocols number/id; the hard limit being the u_int16_t
-     data typer used for the ids...
-  */
-
-  if(protoId >= ndpi_str->proto_defaults_num_allocated) {
-    int new_num;
-    ndpi_proto_defaults_t *new_ptr;
-
-    new_num = ndpi_max(512, ndpi_nearest_power_of_two(protoId + 1));
-    new_num = ndpi_min(new_num, 65535); /* ndpi_str->proto_defaults_num_allocated is uint16_t */
-    new_ptr = ndpi_realloc(ndpi_str->proto_defaults,
-                           new_num * sizeof(ndpi_proto_defaults_t));
-    if(!new_ptr) {
-      NDPI_LOG_DBG(ndpi_str, "Realloc error\n");
-      return -1;
-    }
-
-    memset(&new_ptr[ndpi_str->proto_defaults_num_allocated], '\0',
-           sizeof(ndpi_proto_defaults_t) * (new_num - ndpi_str->proto_defaults_num_allocated));
-    ndpi_str->proto_defaults = new_ptr;
-    ndpi_str->proto_defaults_num_allocated = new_num;
-  }
+  if(grow_proto_defaults(ndpi_str, protoId + 1) != 0)
+    return -1;
 
   if(ndpi_str->proto_defaults[protoId].protoName[0] != '\0') {
     if(strcasecmp(ndpi_str->proto_defaults[protoId].protoName, protoName) != 0) {
@@ -754,11 +765,15 @@ int ndpi_set_proto_defaults(struct ndpi_detection_module_struct *ndpi_str,
     ndpi_str->proto_defaults[protoId].udp_default_ports[j] = udpDefPorts[j];
   }
 
-  ndpi_str->num_supported_protocols++;
+  /* Protocol ids don't need to be consecutive: `num_supported_protocols` and
+     `num_internal_protocols` are NOT counters but the upper bounds (i.e. max id + 1)
+     of the id space. Unused ids (holes) have an empty `protoName` */
+  if(protoId >= ndpi_str->num_supported_protocols)
+    ndpi_str->num_supported_protocols = protoId + 1;
   if(is_custom_protocol)
     ndpi_str->num_custom_protocols++;
-  else
-    ndpi_str->num_internal_protocols++;
+  else if(protoId >= ndpi_str->num_internal_protocols)
+    ndpi_str->num_internal_protocols = protoId + 1;
 
   return 0;
 }
@@ -1198,8 +1213,8 @@ static void validate_protocol_initialization(struct ndpi_detection_module_struct
 
   for(i = 0; i < ndpi_str->num_supported_protocols; i++) {
     if(ndpi_str->proto_defaults[i].protoName[0] == '\0') {
-      NDPI_LOG_ERR(ndpi_str,
-		   "[NDPI] INTERNAL ERROR missing protoName initialization for [protoId=%d]: recovering\n", i);
+      /* Unused id (hole in the protocol id space): that's fine */
+      continue;
     } else {
       if((i != NDPI_PROTOCOL_UNKNOWN) &&
 	 (ndpi_str->proto_defaults[i].protoCategory == NDPI_PROTOCOL_CATEGORY_UNSPECIFIED) &&
@@ -2072,8 +2087,8 @@ static void init_protocol_defaults(struct ndpi_detection_module_struct *ndpi_str
 			  ndpi_build_default_ports(ports_a, 0, 0, 0, 0, 0),     /* TCP */
 			  ndpi_build_default_ports(ports_b, 2944, 0, 0, 0, 0),  /* UDP */
 			  0, 0 /* protocol classification cannot change if partial */);
-  ndpi_set_proto_defaults(ndpi_str, 1 /* cleartext */, 0 /* nw proto */, NDPI_PROTOCOL_ACCEPTABLE, NDPI_PROTOCOL_RESP,
-			  "RESP", NDPI_PROTOCOL_CATEGORY_DATABASE, NDPI_PROTOCOL_QOE_CATEGORY_UNSPECIFIED,
+  ndpi_set_proto_defaults(ndpi_str, 1 /* cleartext */, 0 /* nw proto */, NDPI_PROTOCOL_ACCEPTABLE, NDPI_PROTOCOL_REDIS,
+			  "REDIS", NDPI_PROTOCOL_CATEGORY_DATABASE, NDPI_PROTOCOL_QOE_CATEGORY_UNSPECIFIED,
 			  ndpi_build_default_ports(ports_a, 6379, 0, 0, 0, 0), /* TCP */
 			  ndpi_build_default_ports(ports_b, 0, 0, 0, 0, 0),    /* UDP */
 			  0, 0 /* protocol classification cannot change if partial */);
@@ -2433,7 +2448,7 @@ static void init_protocol_defaults(struct ndpi_detection_module_struct *ndpi_str
                           0, 0 /* protocol classification cannot change if partial */);
   ndpi_set_proto_defaults(ndpi_str, 0 /* encrypted */, 1 /* app proto */, NDPI_PROTOCOL_UNSAFE, NDPI_PROTOCOL_FTPS,
                           "FTPS", NDPI_PROTOCOL_CATEGORY_DOWNLOAD_FT, NDPI_PROTOCOL_QOE_CATEGORY_UNSPECIFIED,
-                          ndpi_build_default_ports(ports_a, 0, 0, 0, 0, 0) /* TCP */,
+                          ndpi_build_default_ports(ports_a, 989, 990, 0, 0, 0) /* TCP */,
                           ndpi_build_default_ports(ports_b, 0, 0, 0, 0, 0) /* UDP */,
                           0, 0 /* protocol classification cannot change if partial */);
   ndpi_set_proto_defaults(ndpi_str, 1 /* cleartext */, 0 /* nw proto */, NDPI_PROTOCOL_ACCEPTABLE, NDPI_PROTOCOL_NATPMP,
@@ -3056,6 +3071,15 @@ static void init_protocol_defaults(struct ndpi_detection_module_struct *ndpi_str
                           ndpi_build_default_ports(ports_a, 0, 0, 0, 0, 0) /* TCP */,
                           ndpi_build_default_ports(ports_b, 0, 0, 0, 0, 0) /* UDP */,
                           0, 0 /* protocol classification cannot change if partial */);
+  ndpi_set_proto_defaults(ndpi_str, 1 /* cleartext */, 1 /* app proto */, NDPI_PROTOCOL_ACCEPTABLE, NDPI_PROTOCOL_SAMSUNG_MAGICINFO,
+                          "SamsungMagicInfo", NDPI_PROTOCOL_CATEGORY_IOT_SCADA, NDPI_PROTOCOL_QOE_CATEGORY_UNSPECIFIED,
+                          ndpi_build_default_ports(ports_a, 7001, 0, 0, 0, 0) /* TCP */,
+                          ndpi_build_default_ports(ports_b, 0, 0, 0, 0, 0) /* UDP */,
+                          0, 0 /* protocol classification cannot change if partial */);
+
+#ifdef NDPI_ENTERPRISE
+  ndpi_enterprise_init_protocol_defaults(ndpi_str);
+#endif
 
   /* calling function for host and content matched protocols */
   init_string_based_protocols(ndpi_str);
@@ -4355,18 +4379,34 @@ struct ndpi_detection_module_struct *ndpi_init_detection_module(struct ndpi_glob
   /* Build `ndpi_str->proto_defaults[]` array. This array does NOT depend on protocols being enable or not! */
   init_protocol_defaults(ndpi_str);
 
+  /* The ids reserved for the enterprise protocols are always part of the internal id
+     space, even if unused: this way custom protocols have the same ids in every build */
+  if(grow_proto_defaults(ndpi_str, NDPI_ENTERPRISE_PROTOCOL_ID_LAST + 1) != 0) {
+    ndpi_exit_detection_module(ndpi_str);
+    return(NULL);
+  }
+  ndpi_str->num_supported_protocols = ndpi_max(ndpi_str->num_supported_protocols, NDPI_ENTERPRISE_PROTOCOL_ID_LAST + 1);
+  ndpi_str->num_internal_protocols = ndpi_max(ndpi_str->num_internal_protocols, NDPI_ENTERPRISE_PROTOCOL_ID_LAST + 1);
+
   /* At this point, we MUST have loaded ALL the internal protocols and NONE of
      the custom protocols!
-     Only the first **consecutive** `ndpi_str->num_supported_protocols` entries in the
-     array `ndpi_str->proto_defaults[]` MUST have been initialized!
-     In other words, all the other functions can safely access to `ndpi_str->num_supported_protocols` and
-     `ndpi_str->num_internal_protocols`
+     Internal protocol ids don't need to be consecutive: the array
+     `ndpi_str->proto_defaults[]` is indexed by id and it is (at least)
+     `ndpi_str->num_supported_protocols` entries long; unused ids have an empty `protoName`.
+     In other words, all the other functions can safely access to the first
+     `ndpi_str->num_supported_protocols` entries but they MUST skip the empty ones
+     (see `ndpi_is_valid_protoId()`). Custom protocols are allocated
+     after the highest internal id.
 
      Sanity checks
   */
+  if(ndpi_str->proto_defaults[NDPI_PROTOCOL_UNKNOWN].protoName[0] == '\0') {
+    NDPI_LOG_ERR(ndpi_str, "INTERNAL ERROR protocols %d\n", ndpi_str->num_supported_protocols);
+    ndpi_exit_detection_module(ndpi_str);
+    return(NULL);
+  }
   for(i = 0; i < (int)ndpi_str->num_supported_protocols; i++) {
-    if(ndpi_str->proto_defaults[i].protoName[0] == '\0' ||
-       ndpi_str->proto_defaults[i].isCustomProto) {
+    if(ndpi_str->proto_defaults[i].isCustomProto) {
       NDPI_LOG_ERR(ndpi_str, "INTERNAL ERROR protocols %d/%d %d\n",
                    i, ndpi_str->num_supported_protocols,
                    ndpi_str->proto_defaults[i].isCustomProto);
@@ -4374,6 +4414,16 @@ struct ndpi_detection_module_struct *ndpi_init_detection_module(struct ndpi_glob
       return(NULL);
     }
   }
+#ifndef NDPI_ENTERPRISE
+  for(i = NDPI_ENTERPRISE_PROTOCOL_ID_FIRST; i <= NDPI_ENTERPRISE_PROTOCOL_ID_LAST; i++) {
+    if(ndpi_is_valid_protoId(ndpi_str, i)) {
+      NDPI_LOG_ERR(ndpi_str, "INTERNAL ERROR protocol %d/%s: reserved id\n",
+                   i, ndpi_str->proto_defaults[i].protoName);
+      ndpi_exit_detection_module(ndpi_str);
+      return(NULL);
+    }
+  }
+#endif
   if(ndpi_str->num_supported_protocols != ndpi_str->num_internal_protocols) {
     ndpi_exit_detection_module(ndpi_str);
     return(NULL);
@@ -4407,7 +4457,7 @@ static void ndpi_add_domain_risk_exceptions(struct ndpi_detection_module_struct 
     "dropboxusercontent.com",
     NULL /* End */
   };
-  const ndpi_risk risks_to_mask[] = {
+  const ndpi_risk_enum risks_to_mask[] = {
     NDPI_SUSPICIOUS_DGA_DOMAIN,
     NDPI_BINARY_APPLICATION_TRANSFER,
     NDPI_NUMERIC_IP_HOST,
@@ -4415,10 +4465,12 @@ static void ndpi_add_domain_risk_exceptions(struct ndpi_detection_module_struct 
     NDPI_NO_RISK /* End */
   };
   u_int i;
-  ndpi_risk mask = ((ndpi_risk)-1);
+  ndpi_risk mask;
+
+  ndpi_risk_bitmap_set_all(&mask);
 
   for(i=0; risks_to_mask[i] != NDPI_NO_RISK; i++)
-    mask &= ~(1ULL << risks_to_mask[i]);
+    ndpi_risk_bitmap_clear(&mask, risks_to_mask[i]);
 
   for(i=0; domains[i] != NULL; i++)
     ndpi_add_host_risk_mask(ndpi_str, (char*)domains[i], mask);
@@ -5129,6 +5181,7 @@ void ndpi_exit_detection_module(struct ndpi_detection_module_struct *ndpi_str) {
     if(ndpi_str->protocols)    ndpi_ptree_destroy(ndpi_str->protocols);
     if(ndpi_str->ip_risk_mask) ndpi_ptree_destroy(ndpi_str->ip_risk_mask);
     if(ndpi_str->ip_risk)      ndpi_ptree_destroy(ndpi_str->ip_risk);
+    if(ndpi_str->risk_masks)   ndpi_free(ndpi_str->risk_masks);
 
     if(ndpi_str->udpRoot != NULL) ndpi_tdestroy(ndpi_str->udpRoot, ndpi_free);
     if(ndpi_str->tcpRoot != NULL) ndpi_tdestroy(ndpi_str->tcpRoot, ndpi_free);
@@ -5369,14 +5422,43 @@ char *strsep(char **sp, char *sep) {
 
 /* ******************************************************************** */
 
+/* Return the index of the mask in ndpi_str->risk_masks (adding it, if missing), -1 on error */
+static int64_t get_risk_mask_index(struct ndpi_detection_module_struct *ndpi_str,
+				   const ndpi_risk *mask) {
+  ndpi_risk *masks;
+  u_int32_t i;
+
+  for(i = 0; i < ndpi_str->num_risk_masks; i++) {
+    if(ndpi_risk_bitmap_equal(&ndpi_str->risk_masks[i], mask))
+      return(i);
+  }
+
+  masks = (ndpi_risk *)ndpi_realloc(ndpi_str->risk_masks,
+				    (ndpi_str->num_risk_masks + 1) * sizeof(ndpi_risk));
+  if(!masks)
+    return(-1);
+
+  masks[ndpi_str->num_risk_masks] = *mask;
+  ndpi_str->risk_masks = masks;
+
+  return(ndpi_str->num_risk_masks++);
+}
+
+/* ******************************************************************** */
+
 int ndpi_add_ip_risk_mask(struct ndpi_detection_module_struct *ndpi_str,
 			  char *ip, ndpi_risk mask) {
   char *cidr, *saveptr, *addr = strtok_r(ip, "/", &saveptr);
   int is_ipv6 = 0;
+  int64_t mask_index;
   ndpi_patricia_node_t *node = NULL;
 
   if(!addr || strlen(addr) == 0)
     return(-2);
+
+  mask_index = get_risk_mask_index(ndpi_str, &mask);
+  if(mask_index < 0)
+    return(-1);
 
   if(ip[0] == '[') {
     is_ipv6 = 1;
@@ -5405,7 +5487,7 @@ int ndpi_add_ip_risk_mask(struct ndpi_detection_module_struct *ndpi_str,
   }
 
   if(node) {
-    node->value.u.uv64 = (u_int64_t)mask;
+    node->value.u.uv64 = (u_int64_t)mask_index;
     return(0);
   }
   return(-1);
@@ -5419,6 +5501,7 @@ int ndpi_add_host_risk_mask(struct ndpi_detection_module_struct *ndpi_str,
   AC_ERROR_t rc;
   u_int len;
   char *host_dup = NULL;
+  int64_t mask_index;
 
   if((ndpi_str == NULL) || (ndpi_str->host_risk_mask_automa.ac_automa == NULL) || (host == NULL))
     return(-2);
@@ -5439,6 +5522,10 @@ int ndpi_add_host_risk_mask(struct ndpi_detection_module_struct *ndpi_str,
     break;
   }
 
+  mask_index = get_risk_mask_index(ndpi_str, &mask);
+  if(mask_index < 0)
+    return(-1);
+
   host_dup = ndpi_strdup(host);
   if(!host_dup)
     return(-1);
@@ -5449,7 +5536,7 @@ int ndpi_add_host_risk_mask(struct ndpi_detection_module_struct *ndpi_str,
 
   ac_pattern.astring      = host_dup;
   ac_pattern.length       = len;
-  ac_pattern.rep.number64 = (ndpi_risk)mask;
+  ac_pattern.rep.number64 = (u_int64_t)mask_index;
   ac_pattern.rep.level    = ndpi_domain_level(host);
   ac_pattern.rep.at_end   = 0;
   ac_pattern.rep.dot      = memchr(host,'.',len) != NULL;
@@ -5534,7 +5621,9 @@ static int ndpi_handle_rule(struct ndpi_detection_module_struct *ndpi_str,
       char *value = strtok(NULL, "=");
 
       if(value) {
-	ndpi_risk risk_mask = (ndpi_risk)atoll(value);
+	ndpi_risk risk_mask;
+
+	ndpi_risk_bitmap_set_u64(&risk_mask, (u_int64_t)atoll(value));
 
 	if(!strcmp(rule_type, "ip_risk_mask") ||
 	   !strcmp(rule_type, "ipv6_risk_mask")) {
@@ -6260,7 +6349,7 @@ int ndpi_load_protocols_dir(struct ndpi_detection_module_struct *ndpi_str,
 
       underscore[0] = '\0';
       proto_id = ndpi_strtonum(dp->d_name, 1, ndpi_str->num_internal_protocols - 1, &errstrp, 10);
-      if(errstrp == NULL) {
+      if(errstrp == NULL && ndpi_is_valid_protoId(ndpi_str, proto_id)) {
 	/* Valid file */
 	char path[1024];
 
@@ -6655,6 +6744,13 @@ void ndpi_register_dissector(char *dissector_name, struct ndpi_detection_module_
   for(i = 0; i < num_protocol_ids; i++) {
     int ndpi_protocol_id = va_arg(ap, int);
 
+    if(!ndpi_is_valid_protoId(ndpi_str, ndpi_protocol_id)) {
+      /* Missing ndpi_set_proto_defaults()? */
+      NDPI_LOG_ERR(ndpi_str, "[NDPI] INTERNAL ERROR protocol id %d not initialized for dissector %s\n",
+                   ndpi_protocol_id, dissector_name);
+      continue;
+    }
+
     if(!is_proto_enabled(ndpi_str, ndpi_protocol_id)) {
       NDPI_LOG_DBG(ndpi_str, "Protocol %d not enabled for dissector %s\n",
                    ndpi_protocol_id, dissector_name);
@@ -6966,8 +7062,8 @@ static int dissectors_init(struct ndpi_detection_module_struct *ndpi_str) {
   /* MEGACO */
   init_megaco_dissector(ndpi_str);
 
-  /* RESP */
-  init_resp_dissector(ndpi_str);
+  /* REDIS */
+  init_redis_dissector(ndpi_str);
 
   /* ZMQ */
   init_zmq_dissector(ndpi_str);
@@ -7497,6 +7593,9 @@ static int dissectors_init(struct ndpi_detection_module_struct *ndpi_str) {
   /* Layer 2 Tunneling Protocol */
   init_l2tp_dissector(ndpi_str);
 
+#ifdef NDPI_ENTERPRISE
+  ndpi_enterprise_init_dissectors(ndpi_str);
+#endif
 
   /* Keep DNS as last entry! */
   /* DNS */
@@ -8102,8 +8201,8 @@ void ndpi_free_flow_core_data(struct ndpi_flow_core_struct *core) {
       u_int i;
 
       for(i=0; i<core->num_risk_infos; i++) {
-	ndpi_free(core->risk_infos[i].info);
-	core->risk_infos[i].info = NULL;
+	ndpi_free(core->risk_messages[i].message);
+	core->risk_messages[i].message = NULL;
       }
 
       core->num_risk_infos = 0;
@@ -8280,17 +8379,8 @@ void ndpi_free_flow_data(struct ndpi_flow_struct* flow) {
       flow->metadata.monit = NULL;
     }
 
-    if(flow->core.l4_proto == IPPROTO_UDP) {
-      if(flow->metadata.l4.udp.quic_reasm_buf) {
-        ndpi_free(flow->metadata.l4.udp.quic_reasm_buf);
-        flow->metadata.l4.udp.quic_reasm_buf = NULL;
-      }
-
-      if(flow->metadata.l4.udp.quic_reasm_buf_bitmap) {
-        ndpi_free(flow->metadata.l4.udp.quic_reasm_buf_bitmap);
-        flow->metadata.l4.udp.quic_reasm_buf_bitmap = NULL;
-      }
-    }
+    if(flow->core.l4_proto == IPPROTO_UDP)
+      ndpi_quic_free_flow_state(flow);
 
     ndpi_free_flow_data_protos(flow);
 
@@ -9372,7 +9462,8 @@ static void ndpi_reconcile_protocols(struct ndpi_detection_module_struct *ndpi_s
 
   /* This function can NOT access &ndpi_str->packet since it is called also from ndpi_detection_giveup() */
 
-  if((core->risk != 0) && (core->risk != core->risk_shadow)) {
+  if((!ndpi_risk_bitmap_is_empty(&core->risk))
+     && (!ndpi_risk_bitmap_equal(&core->risk, &core->risk_shadow))) {
     /* Trick to avoid evaluating exceptions when nothing changed */
     ndpi_handle_risk_exceptions(ndpi_str, core);
     core->risk_shadow = core->risk;
@@ -9626,6 +9717,7 @@ static void check_probing_attempt(struct ndpi_detection_module_struct *ndpi_str,
 	case NDPI_PROTOCOL_MAIL_SMTPS:
 	case NDPI_PROTOCOL_MAIL_POPS:
 	case NDPI_PROTOCOL_MAIL_IMAPS:
+	case NDPI_PROTOCOL_FTPS:
 	case NDPI_PROTOCOL_DTLS:
 	  if(flow->core.host_server_name == NULL)
 	    ndpi_set_risk(ndpi_str, &flow->core, NDPI_PROBING_ATTEMPT, "TLS probing: TLS session without server name (no SNI)");
@@ -10496,6 +10588,7 @@ static int check_protocol_port_mismatch_exceptions(default_ports_tree_node_t *ex
     case NDPI_PROTOCOL_MAIL_IMAPS:
     case NDPI_PROTOCOL_MAIL_POPS:
     case NDPI_PROTOCOL_MAIL_SMTPS:
+    case NDPI_PROTOCOL_FTPS:
       return(1); /* This is a reasonable exception */
       break;
     }
@@ -11758,7 +11851,8 @@ char *ndpi_get_ip_string(const ndpi_ip_addr_t *ip, char *buf, u_int buf_len) {
   const u_int8_t *a = (const u_int8_t *) &ip->ipv4;
 
   if(ndpi_is_ipv6(ip)) {
-    struct in6_addr addr = *(struct in6_addr *)&ip->ipv6.u6_addr;
+    struct in6_addr addr;
+    memcpy(&addr, &ip->ipv6.u6_addr, sizeof(addr));
 
     if(inet_ntop(AF_INET6, &addr, buf, buf_len) == NULL)
       buf[0] = '\0';
@@ -12365,6 +12459,9 @@ void ndpi_dump_protocols(struct ndpi_detection_module_struct *ndpi_str, FILE *du
     char udp_ports[128] = "";
     char tcp_ports[128] = "";
 
+    if(!ndpi_is_valid_protoId(ndpi_str, i))
+      continue; /* Unused id */
+
     fprintf(dump_out, "%3d %8d %-26s %-10s %-8s %-21s %-18s %-31s %-31s %6d\n",
 	    i, ndpi_map_ndpi_id_to_user_proto_id(ndpi_str, i),
 	    ndpi_str->proto_defaults[i].protoName,
@@ -12401,6 +12498,8 @@ void ndpi_generate_options(u_int opt, FILE *options_out) {
   case 0: /* List known protocols */
     {
       for(i = 1 /* Skip unknown */; i < ndpi_get_num_protocols(ndpi_str); i++) {
+        if(!ndpi_is_valid_protoId(ndpi_str, i))
+          continue; /* Unused id */
         fprintf(options_out, "            <Option%d value=\"%u\">%s</Option%d>\n",
 		i, i, ndpi_str->proto_defaults[i].protoName, i);
       }
@@ -12452,11 +12551,14 @@ void ndpi_dump_risks_score(FILE *risk_out) {
 
   for(i = 1; i < NDPI_MAX_RISK; i++) {
     ndpi_risk_enum r = (ndpi_risk_enum)i;
-    ndpi_risk risk   = (uint64_t)2 << (r-1);
-    ndpi_risk_info* info = ndpi_risk2severity(r);
+    ndpi_risk risk;
+    ndpi_risk_info* info = ndpi_risk2info(r);
     ndpi_risk_severity s =info->severity;
-    u_int16_t client_score, server_score;
-    u_int16_t score = ndpi_risk2score(risk, &client_score, &server_score);
+    u_int16_t client_score, server_score, score;
+
+    ndpi_risk_bitmap_reset(&risk);
+    ndpi_risk_bitmap_set(&risk, r);
+    score = ndpi_risk2score(risk, &client_score, &server_score);
 
     fprintf(risk_out, "%3d %-46s %-44s %-8s %-8u %-8u %-8u\n",
 	    i, ndpi_risk2code(r), ndpi_risk2str(r),
@@ -12777,6 +12879,16 @@ void ndpi_free_flow(struct ndpi_flow_struct *flow) {
 
 char *ndpi_revision() {
   return(NDPI_GIT_RELEASE);
+}
+
+/* ****************************************************** */
+
+int ndpi_is_enterprise_build(void) {
+#ifdef NDPI_ENTERPRISE
+  return(1);
+#else
+  return(0);
+#endif
 }
 
 /* ****************************************************** */
@@ -13605,7 +13717,7 @@ int ndpi_check_dga_url_path(struct ndpi_detection_module_struct *ndpi_str,
   return(rc);
 }
 
-ndpi_risk_info* ndpi_risk2severity(ndpi_risk_enum risk) {
+ndpi_risk_info* ndpi_risk2info(ndpi_risk_enum risk) {
   return(&ndpi_known_risks[risk]);
 }
 

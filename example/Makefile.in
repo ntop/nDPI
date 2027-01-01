@@ -20,7 +20,7 @@ AM_CFLAGS=-fPIC -DPIC
 else
 AM_CFLAGS=
 endif
-AM_CFLAGS+=-I$(SRCHOME)/include -I$(top_builddir)/src/include @NDPI_CFLAGS@ @PCAP_INC@ @GPROF_CFLAGS@ @CUSTOM_NDPI@
+AM_CFLAGS+=-I$(SRCHOME)/include -I$(top_builddir)/src/include @NDPI_CFLAGS@ @PCAP_INC@ @GPROF_CFLAGS@ @CUSTOM_NDPI@ @ADDITIONAL_INCS@
 AM_LDFLAGS=@NDPI_LDFLAGS@
 ENABLE_STATIC        = @enable_static@
 PLUGINS_HOST_EXPORT  = @PLUGINS_HOST_EXPORT@
@@ -112,13 +112,14 @@ clean:
 
 distdir:
 	cp $(srcdir)/README.DPDK '$(distdir)/'
-	find $(srcdir) -maxdepth 1 -type f -name '*.c' \
+	dst=`cd '$(distdir)' && pwd` && cd '$(srcdir)' && \
+	find . -maxdepth 1 -type f -name '*.c' \
 		-o -name '*.h' \
 		-o -name '*.py' \
 		-o -name '*.sh' \
 		-o -name '*.txt' \
 		-o -name '*.conf' \
-		-o -name '*.csv' | xargs -I'{}' cp '{}' '$(distdir)/{}'
+		-o -name '*.csv' | xargs -I'{}' cp '{}' "$$dst/{}"
 
 distclean: clean
 	$(RM) Makefile.dpdk

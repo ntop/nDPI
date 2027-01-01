@@ -451,6 +451,46 @@ static void desUnitStressTest() {
 
 /* *********************************************** */
 
+/* ndpi_hw_reset() after the learning phase: the structure must behave as a new one */
+static void hwResetUnitTest() {
+  struct ndpi_hw_struct hw, fresh;
+  u_int64_t v[] = { 10, 14, 8, 25, 16, 22, 14, 35 };
+  u_int i, num = sizeof(v) / sizeof(v[0]);
+  u_int num_learning_points = 4;
+
+  assert(ndpi_hw_init(&hw, num_learning_points, 1 /* additive */, 0.9, 0.9, 0.1, 0.05) == 0);
+  assert(ndpi_hw_init(&fresh, num_learning_points, 1 /* additive */, 0.9, 0.9, 0.1, 0.05) == 0);
+
+  /* Go past the learning phase, then reset */
+  for(i=0; i<num; i++) {
+    double prediction, confidence_band;
+
+    ndpi_hw_add_value(&hw, v[i], &prediction, &confidence_band);
+  }
+  ndpi_hw_reset(&hw);
+  assert(hw.y == NULL);
+
+  for(i=0; i<num; i++) {
+    double p1, c1, p2, c2;
+    int rc1 = ndpi_hw_add_value(&hw, v[i], &p1, &c1);
+    int rc2 = ndpi_hw_add_value(&fresh, v[i], &p2, &c2);
+
+    assert(rc1 == rc2);
+    assert(p1 == p2 && c1 == c2);
+  }
+
+  ndpi_hw_free(&hw);
+  ndpi_hw_free(&fresh);
+
+  /* ndpi_hw_reset() after a failed ndpi_hw_init() must not allocate anything */
+  assert(ndpi_hw_init(&hw, 65535, 1 /* additive */, 0.9, 0.9, 0.1, 0.05) != 0);
+  ndpi_hw_reset(&hw);
+  assert(hw.y == NULL && hw.s == NULL);
+  ndpi_hw_free(&hw);
+}
+
+/* *********************************************** */
+
 static void hwUnitTest3() {
   struct ndpi_hw_struct hw;
   u_int num_learning_points = 3;
@@ -1497,6 +1537,51 @@ static void hostnameIpCacheTestUnit() {
 
 /* *********************************************** */
 
+static void addressCacheRestoreTestUnit() {
+  struct ndpi_address_cache *cache;
+  ndpi_ip_addr_t ip;
+  u_int32_t epoch_now = (u_int32_t)time(NULL);
+  struct ndpi_address_cache_item *item_good, *item_bad;
+  u_int32_t restored;
+  FILE *fd;
+
+  /* tmpfile() does not depend on the current directory being writable and
+     removes the file automatically, even when an assertion fails */
+  fd = tmpfile();
+  assert(fd != NULL);
+
+  /* Malformed entry: the IP is not 32 hex characters long */
+  fprintf(fd, "0A000001\tbad.local\t%u\n", epoch_now + 60);
+
+  /* Well formed entry */
+  fprintf(fd, "7F000001000000000000000000000000\tgood.local\t%u\n", epoch_now + 60);
+
+  fflush(fd);
+  rewind(fd);
+
+  cache = ndpi_init_address_cache(32000);
+  assert(cache != NULL);
+
+  restored = ndpi_address_cache_restore_file(cache, fd, epoch_now);
+
+  memset(&ip, 0, sizeof(ip));
+  ip.ipv4 = htonl(0x7F000001);
+  item_good = ndpi_address_cache_find(cache, ip, epoch_now);
+
+  memset(&ip, 0, sizeof(ip));
+  ip.ipv4 = htonl(0x0A000001);
+  item_bad = ndpi_address_cache_find(cache, ip, epoch_now);
+
+  assert(restored == 1);
+  assert(item_good != NULL);
+  assert(item_bad == NULL);
+
+  ndpi_term_address_cache(cache);
+  fclose(fd); /* Removes the temporary file */
+}
+
+/* *********************************************** */
+
 static void domainCacheTestUnit() {
   struct ndpi_address_cache *cache = ndpi_init_address_cache(32000);
   ndpi_ip_addr_t ip;
@@ -2257,30 +2342,217 @@ static void riskUtilsUnitTest(void) {
   assert(ndpi_code2risk(ndpi_risk2code(NDPI_NON_PQC_FLOW)) == NDPI_NON_PQC_FLOW);
 
   /* ndpi_risk2score: verify specific risk has non-zero total score */
-  risk_bits = 0;
-  NDPI_SET_BIT(risk_bits, NDPI_TLS_SELFSIGNED_CERTIFICATE);
+  ndpi_risk_bitmap_reset(&risk_bits);
+  ndpi_risk_bitmap_set(&risk_bits, NDPI_TLS_SELFSIGNED_CERTIFICATE);
   u_int16_t total = ndpi_risk2score(risk_bits, &client_score, &server_score);
   assert(total > 0);
   assert(client_score + server_score == total);
 
   /* No risk -> zero score */
-  risk_bits = 0;
+  ndpi_risk_bitmap_reset(&risk_bits);
   total = ndpi_risk2score(risk_bits, &client_score, &server_score);
   assert(total == 0);
   assert(client_score == 0);
   assert(server_score == 0);
 
   /* Multiple risks combine */
-  risk_bits = 0;
-  NDPI_SET_BIT(risk_bits, NDPI_TLS_SELFSIGNED_CERTIFICATE);
+  ndpi_risk_bitmap_reset(&risk_bits);
+  ndpi_risk_bitmap_set(&risk_bits, NDPI_TLS_SELFSIGNED_CERTIFICATE);
   u_int16_t score_single = ndpi_risk2score(risk_bits, &client_score, &server_score);
 
-  risk_bits = 0;
-  NDPI_SET_BIT(risk_bits, NDPI_TLS_SELFSIGNED_CERTIFICATE);
-  NDPI_SET_BIT(risk_bits, NDPI_TLS_OBSOLETE_VERSION);
+  ndpi_risk_bitmap_reset(&risk_bits);
+  ndpi_risk_bitmap_set(&risk_bits, NDPI_TLS_SELFSIGNED_CERTIFICATE);
+  ndpi_risk_bitmap_set(&risk_bits, NDPI_TLS_OBSOLETE_VERSION);
   u_int16_t score_multi = ndpi_risk2score(risk_bits, &client_score, &server_score);
   assert(score_multi > score_single);
 }
+
+/* *********************************************** */
+
+static void riskBitmapUnitTest(void) {
+  const ndpi_risk_enum last = (ndpi_risk_enum)(NDPI_MAX_RISK - 1);
+  ndpi_risk a, b;
+  int i;
+
+  ndpi_risk_bitmap_reset(&a);
+  assert(ndpi_risk_bitmap_is_empty(&a));
+
+  /* One risk at a time */
+  for(i = 0; i < NDPI_MAX_RISK; i++) {
+    int j;
+
+    ndpi_risk_bitmap_set(&a, (ndpi_risk_enum)i);
+    assert(!ndpi_risk_bitmap_is_empty(&a));
+
+    for(j = 0; j < NDPI_MAX_RISK; j++)
+      assert(ndpi_risk_bitmap_is_set(&a, (ndpi_risk_enum)j) == (i == j));
+
+    ndpi_risk_bitmap_clear(&a, (ndpi_risk_enum)i);
+    assert(ndpi_risk_bitmap_is_empty(&a));
+  }
+
+  /* Invalid risks are ignored */
+  ndpi_risk_bitmap_set(&a, NDPI_MAX_RISK);
+  assert(ndpi_risk_bitmap_is_empty(&a));
+  ndpi_risk_bitmap_set_all(&a);
+  assert(!ndpi_risk_bitmap_is_set(&a, NDPI_MAX_RISK));
+  ndpi_risk_bitmap_clear(&a, NDPI_MAX_RISK);
+  ndpi_risk_bitmap_set_all(&b);
+  assert(ndpi_risk_bitmap_equal(&a, &b));
+
+  for(i = 0; i < NDPI_MAX_RISK; i++)
+    assert(ndpi_risk_bitmap_is_set(&a, (ndpi_risk_enum)i));
+
+  /* Operations between bitmaps */
+  ndpi_risk_bitmap_reset(&a), ndpi_risk_bitmap_reset(&b);
+  ndpi_risk_bitmap_set(&a, NDPI_URL_POSSIBLE_XSS);
+  ndpi_risk_bitmap_set(&b, last);
+  assert(!ndpi_risk_bitmap_equal(&a, &b));
+  assert(!ndpi_risk_bitmap_intersects(&a, &b));
+
+  ndpi_risk_bitmap_or(&a, &b);
+  assert(ndpi_risk_bitmap_is_set(&a, NDPI_URL_POSSIBLE_XSS));
+  assert(ndpi_risk_bitmap_is_set(&a, last));
+  assert(ndpi_risk_bitmap_intersects(&a, &b));
+
+  ndpi_risk_bitmap_and(&a, &b);
+  assert(ndpi_risk_bitmap_equal(&a, &b));
+
+  /* 64-bit integers */
+  ndpi_risk_bitmap_set_u64(&a, (1ULL << NDPI_URL_POSSIBLE_XSS) | (1ULL << NDPI_UNSAFE_PROTOCOL));
+  assert(ndpi_risk_bitmap_is_set(&a, NDPI_URL_POSSIBLE_XSS));
+  assert(ndpi_risk_bitmap_is_set(&a, NDPI_UNSAFE_PROTOCOL));
+  assert(!ndpi_risk_bitmap_is_set(&a, NDPI_NO_RISK));
+  assert(ndpi_risk_bitmap_get_u64(&a) == ((1ULL << NDPI_URL_POSSIBLE_XSS) | (1ULL << NDPI_UNSAFE_PROTOCOL)));
+}
+
+/* *********************************************** */
+
+static void riskScoreSerializationUnitTest(void) {
+  int i;
+
+  /* The serialized score is the one of the risk */
+  for(i = 1 /* Skip no risk */; i < NDPI_MAX_RISK; i++) {
+    ndpi_serializer serializer;
+    u_int16_t score, client_score, server_score;
+    u_int32_t buffer_len = 0;
+    char expected[128], *buffer;
+    ndpi_risk risk;
+
+    ndpi_risk_bitmap_reset(&risk);
+    ndpi_risk_bitmap_set(&risk, (ndpi_risk_enum)i);
+    score = ndpi_risk2score(risk, &client_score, &server_score);
+    snprintf(expected, sizeof(expected),
+	     "\"risk_score\": {\"total\":%u,\"client\":%u,\"server\":%u}",
+	     score, client_score, server_score);
+
+    assert(ndpi_init_serializer(&serializer, ndpi_serialization_format_json) == 0);
+    ndpi_serialize_risk_score(&serializer, (ndpi_risk_enum)i);
+    buffer = ndpi_serializer_get_buffer(&serializer, &buffer_len);
+    assert(buffer != NULL && strstr(buffer, expected) != NULL);
+    ndpi_term_serializer(&serializer);
+  }
+}
+
+/* *********************************************** */
+
+/* Set all the risks on a flow and return the ones left by the exceptions */
+static ndpi_risk applyRiskExceptions(struct ndpi_detection_module_struct *ndpi_str,
+				     const char *client, const char *server, char *host) {
+  struct ndpi_flow_struct *flow = (struct ndpi_flow_struct *)ndpi_calloc(1, sizeof(*flow));
+  ndpi_risk risk;
+
+  assert(flow != NULL);
+
+  if(strchr(client, ':')) {
+    flow->core.is_ipv6 = 1;
+    assert(inet_pton(AF_INET6, client, &flow->core.c_address.v6) == 1);
+    assert(inet_pton(AF_INET6, server, &flow->core.s_address.v6) == 1);
+  } else {
+    assert(inet_pton(AF_INET, client, &flow->core.c_address.v4) == 1);
+    assert(inet_pton(AF_INET, server, &flow->core.s_address.v4) == 1);
+  }
+
+  flow->core.host_server_name = host;
+  ndpi_risk_bitmap_set_all(&flow->core.risk);
+  ndpi_handle_risk_exceptions(ndpi_str, &flow->core);
+  risk = flow->core.risk;
+
+  ndpi_free(flow);
+
+  return(risk);
+}
+
+/* *********************************************** */
+
+static void riskExceptionsUnitTest(void) {
+  struct ndpi_detection_module_struct *ndpi_str = ndpi_init_detection_module(NULL, NDPI_LICENSE_NOT_FOR_PROFIT_LGPL);
+  ndpi_risk all, none, no_xss, no_dga, no_xss_dga, risk;
+  char net[] = "192.168.1.0/24", ip[] = "192.168.1.1", ip2[] = "10.0.0.1", ip3[] = "192.168.1.3";
+  char net6[] = "[fe80::]/64", host[] = "masked.test", host2[] = "dga.test";
+  char www_host[] = "www.masked.test", www_host2[] = "www.dga.test", other_host[] = "www.other.test";
+  ndpi_risk_params param;
+  u_int32_t addr;
+
+  assert(ndpi_str != NULL);
+
+  ndpi_risk_bitmap_set_all(&all);
+  ndpi_risk_bitmap_reset(&none);
+  no_xss = all, ndpi_risk_bitmap_clear(&no_xss, NDPI_URL_POSSIBLE_XSS);
+  no_dga = all, ndpi_risk_bitmap_clear(&no_dga, NDPI_SUSPICIOUS_DGA_DOMAIN);
+  no_xss_dga = no_xss, ndpi_risk_bitmap_and(&no_xss_dga, &no_dga);
+
+  assert(ndpi_add_ip_risk_mask(ndpi_str, net, no_xss) == 0);
+  assert(ndpi_add_ip_risk_mask(ndpi_str, ip, none) == 0);
+  assert(ndpi_add_ip_risk_mask(ndpi_str, ip2, no_dga) == 0);
+  assert(ndpi_add_ip_risk_mask(ndpi_str, ip3, all) == 0); /* No exceptions for this host of the network */
+  assert(ndpi_add_ip_risk_mask(ndpi_str, net6, no_xss) == 0);
+  assert(ndpi_add_host_risk_mask(ndpi_str, host, none) == 0);
+  assert(ndpi_add_host_risk_mask(ndpi_str, host2, no_dga) == 0);
+  assert(ndpi_finalize_initialization(ndpi_str) == 0);
+
+  /* No exceptions */
+  risk = applyRiskExceptions(ndpi_str, "1.1.1.1", "2.2.2.2", other_host);
+  assert(ndpi_risk_bitmap_equal(&risk, &all));
+
+  /* IP addresses: client, server, both, the most specific one */
+  risk = applyRiskExceptions(ndpi_str, "192.168.1.2", "2.2.2.2", NULL);
+  assert(ndpi_risk_bitmap_equal(&risk, &no_xss));
+  risk = applyRiskExceptions(ndpi_str, "1.1.1.1", "192.168.1.2", NULL);
+  assert(ndpi_risk_bitmap_equal(&risk, &no_xss));
+  risk = applyRiskExceptions(ndpi_str, "192.168.1.2", "10.0.0.1", NULL);
+  assert(ndpi_risk_bitmap_equal(&risk, &no_xss_dga));
+  risk = applyRiskExceptions(ndpi_str, "192.168.1.1", "2.2.2.2", NULL);
+  assert(ndpi_risk_bitmap_is_empty(&risk));
+  risk = applyRiskExceptions(ndpi_str, "192.168.1.3", "2.2.2.2", NULL);
+  assert(ndpi_risk_bitmap_equal(&risk, &all));
+  risk = applyRiskExceptions(ndpi_str, "fe80::1", "2001:db8::1", NULL);
+  assert(ndpi_risk_bitmap_equal(&risk, &no_xss));
+
+  /* Hostnames, also together with the IP addresses */
+  risk = applyRiskExceptions(ndpi_str, "1.1.1.1", "2.2.2.2", www_host);
+  assert(ndpi_risk_bitmap_is_empty(&risk));
+  risk = applyRiskExceptions(ndpi_str, "1.1.1.1", "2.2.2.2", www_host2);
+  assert(ndpi_risk_bitmap_equal(&risk, &no_dga));
+  risk = applyRiskExceptions(ndpi_str, "192.168.1.2", "2.2.2.2", www_host2);
+  assert(ndpi_risk_bitmap_equal(&risk, &no_xss_dga));
+
+  /* Exceptions checked by the applications */
+  param.id = NDPI_PARAM_HOSTNAME, param.value = www_host;
+  assert(ndpi_check_flow_risk_exceptions(ndpi_str, 1, &param) == 1);
+  param.value = other_host;
+  assert(ndpi_check_flow_risk_exceptions(ndpi_str, 1, &param) == 0);
+  param.id = NDPI_PARAM_HOST_IPV4, param.value = &addr;
+  addr = inet_addr("192.168.1.2");
+  assert(ndpi_check_flow_risk_exceptions(ndpi_str, 1, &param) == 1);
+  addr = inet_addr("192.168.1.3");
+  assert(ndpi_check_flow_risk_exceptions(ndpi_str, 1, &param) == 0);
+  addr = inet_addr("1.1.1.1");
+  assert(ndpi_check_flow_risk_exceptions(ndpi_str, 1, &param) == 0);
+
+  ndpi_exit_detection_module(ndpi_str);
+}
+
 /* *********************************************** */
 
 static void cryptoUnitTest(void) {
@@ -2540,6 +2812,7 @@ void run_unit_tests() {
   desUnitStressTest();
   domainCacheTestUnit();
   addressCacheTestUnit();
+  addressCacheRestoreTestUnit();
   hostnameIpCacheTestUnit();
   cryptDecryptUnitTest();
   kdUnitTest();
@@ -2561,6 +2834,7 @@ void run_unit_tests() {
   blocksUnitTest();
   binUnitTest();
   hwUnitTest();
+  hwResetUnitTest();
   jitterUnitTest();
   rsiUnitTest();
   strHashMapUnitTest();
@@ -2589,6 +2863,9 @@ void run_unit_tests() {
   hashFunctionsUnitTest();
   bitmap64FuseUnitTest();
   riskUtilsUnitTest();
+  riskBitmapUnitTest();
+  riskScoreSerializationUnitTest();
+  riskExceptionsUnitTest();
   cryptoUnitTest();
   hexDecodeUnitTest();
   tlsBlocksUnitTest();

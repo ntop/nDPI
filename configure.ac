@@ -75,13 +75,13 @@ AS_IF([test "${with_sanitizer+set}" = set -o "${with_thread_sanitizer+set}" = se
 ])
 
 AS_IF([test "${with_sanitizer+set}" = set],[
-  NDPI_CFLAGS="${NDPI_CFLAGS} -fsanitize=address -fsanitize=undefined -fsanitize=leak -fno-omit-frame-pointer"
+  NDPI_CFLAGS="${NDPI_CFLAGS} -fsanitize=address -fsanitize=undefined -fsanitize=leak -fno-sanitize-recover=all -fno-omit-frame-pointer"
   NDPI_LDFLAGS="${NDPI_LDFLAGS} -fsanitize=address -fsanitize=undefined -fsanitize=leak"
   #Sanitizers should work on any compilers that we support (or that we test on CI, at least)
   #Exception: "-fsanitize=alignment" is not supported in gcc 4.9
-  AX_CHECK_COMPILE_FLAG([-fno-sanitize=alignment], [
-    NDPI_CFLAGS="${NDPI_CFLAGS} -fno-sanitize=alignment"
-    NDPI_LDFLAGS="${NDPI_LDFLAGS} -fno-sanitize=alignment"
+  AX_CHECK_COMPILE_FLAG([-fsanitize=alignment], [
+    NDPI_CFLAGS="${NDPI_CFLAGS} -fsanitize=alignment"
+    NDPI_LDFLAGS="${NDPI_LDFLAGS} -fsanitize=alignment"
   ])
 ])
 
@@ -301,10 +301,41 @@ AS_IF([test "x${NDPI_API_VERSION}" = "x"],[
 ])
 echo "Setting API version to ${NDPI_API_VERSION}"
 
+dnl> Enterprise build. NDPI_ENTERPRISE is defined in ndpi_define.h (not in
+dnl> ndpi_config.h), because the applications must see it, too
+ENTERPRISE_DIR=
+NDPI_ENTERPRISE_DEFINE="/* #undef NDPI_ENTERPRISE */"
+AC_ARG_WITH(enterprise,
+  AS_HELP_STRING([--with-enterprise@<:@=DIR@:>@],
+                 [Build the enterprise version, using the private sources in DIR (default: ${PWD}/../ndpi-pro/enterprise)]))
+AS_IF([test "x${with_enterprise}" != "x" && test "x${with_enterprise}" != "xno"], [
+  AS_IF([test "x${with_enterprise}" = "xyes"],
+        [ENTERPRISE_DIR="${PWD}/../ndpi-pro/enterprise"],
+        [ENTERPRISE_DIR="${with_enterprise}"])
+  AS_IF([test ! -d "${ENTERPRISE_DIR}/src/lib"],
+        [AC_MSG_ERROR([enterprise sources not found: missing ${ENTERPRISE_DIR}/src/lib])])
+  AS_IF([test ! -f "${ENTERPRISE_DIR}/src/include/ndpi_enterprise_api.h"],
+        [AC_MSG_ERROR([enterprise sources not found: missing ${ENTERPRISE_DIR}/src/include/ndpi_enterprise_api.h])])
+  dnl> Absolute path: needed by out-of-tree builds
+  ENTERPRISE_DIR=`cd "${ENTERPRISE_DIR}" && pwd`
+  ENTERPRISE_TAG=`cd "${ENTERPRISE_DIR}" && git log -1 --abbrev=7 --format=%h 2>/dev/null`
+  AS_IF([test "x${ENTERPRISE_TAG}" = "x"], [ENTERPRISE_TAG="nogit"])
+  GIT_RELEASE="${GIT_RELEASE}-enterprise-${ENTERPRISE_TAG}"
+  NDPI_ENTERPRISE_DEFINE="#define NDPI_ENTERPRISE 1"
+  ADDITIONAL_INCS="${ADDITIONAL_INCS} -I${PWD}/../ndpi-pro/enterprise/src/include"
+  AC_DEFINE(HAVE_NDPI_ENTERPRISE, 1, [nDPI enterprise is present])
+  AC_MSG_RESULT([Enterprise build, using ${ENTERPRISE_DIR}])
+])
+AC_SUBST(ENTERPRISE_DIR)
+AC_SUBST(NDPI_ENTERPRISE_DEFINE)
+dnl> Copies of the enterprise public headers (see src/lib/Makefile.in): the next
+dnl> build creates them again, if needed
+rm -rf src/include/enterprise
+
 AC_DEFINE_UNQUOTED(NDPI_GIT_RELEASE, "${GIT_RELEASE}", [GIT Release])
 AC_DEFINE_UNQUOTED(NDPI_GIT_DATE, "${GIT_DATE}", [Last GIT change])
 
-NDPI_CFLAGS="-W -Wall -Wextra -Wno-address-of-packed-member ${NDPI_CFLAGS}"
+NDPI_CFLAGS="-W -Wall -Wextra ${NDPI_CFLAGS}"
 
 dnl> MacOS brew.sh
 HOMEBREW_DIR=/opt/homebrew
@@ -430,12 +461,6 @@ fi
 CUSTOM_NDPI=
 
 AC_ARG_WITH(ndpi-pro, AS_HELP_STRING([--with-ndpi-pro], [Build with ndpi-pro (if present)]))
-AS_IF([test "${with_ndpi_pro+set}" = set],[
-if test -d ${srcdir}/../ndpi-pro/nDPI-custom; then :
-   CUSTOM_NDPI="-DCUSTOM_NDPI_PROTOCOLS"
-   AC_MSG_RESULT([Compiling with custom nDPI protocols])
-fi
-])
 
 case "$host" in
    *-*-mingw32*|*-*-msys)
@@ -685,7 +710,7 @@ dnl> Add base system libraries last (lowest-level dependencies)
 dnl> This ensures proper linking order: high-level libs -> low-level libs
 ADDITIONAL_LIBS="${ADDITIONAL_LIBS} $LIBM $LIBDL"
 
-AC_CONFIG_FILES([Makefile example/Makefile example/Makefile.dpdk tests/Makefile tests/unit/Makefile tests/performance/Makefile tests/dga/Makefile rrdtool/Makefile influxdb/Makefile libndpi.pc libndpi-uninstalled.pc src/include/ndpi_define.h src/lib/Makefile src/lib/plugins/Makefile fuzz/Makefile doc/Doxyfile.cfg utils/Makefile])
+AC_CONFIG_FILES([Makefile example/Makefile example/Makefile.dpdk tests/Makefile tests/unit/Makefile tests/performance/Makefile tests/dga/Makefile rrdtool/Makefile libndpi.pc libndpi-uninstalled.pc src/include/ndpi_define.h src/lib/Makefile src/lib/plugins/Makefile fuzz/Makefile doc/Doxyfile.cfg utils/Makefile])
 AC_CONFIG_FILES([tests/do.sh], [chmod +x tests/do.sh])
 AC_CONFIG_FILES([tests/do-dga.sh], [chmod +x tests/do-dga.sh])
 AC_CONFIG_FILES([tests/do-unit.sh], [chmod +x tests/do-unit.sh])
@@ -853,6 +878,12 @@ AS_IF([test "x${enable_oldcroaring}" = "xyes"],
   CRoaring version:        v4 (C11 atomics)"],
     [SUMMARY="${SUMMARY}
   CRoaring version:        legacy (autodetected)"])])
+
+AS_IF([test "x${ENTERPRISE_DIR}" != "x"],
+  [SUMMARY="${SUMMARY}
+  Enterprise:              yes (${ENTERPRISE_DIR})"],
+  [SUMMARY="${SUMMARY}
+  Enterprise:              no"])
 
 AS_IF([test "x${CUSTOM_NDPI}" = "x-DCUSTOM_NDPI_PROTOCOLS"],
   [SUMMARY="${SUMMARY}

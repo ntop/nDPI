@@ -496,6 +496,42 @@ int serializerResetUnitTest(void)
 
 /* *********************************************** */
 
+/* TLV: ndpi_serialize_end_of_list() must succeed when the buffer is exactly full */
+int serializerTlvEndOfListUnitTest(void)
+{
+  ndpi_serializer serializer;
+  u_char record[512];
+  u_int32_t size, used;
+
+  memset(record, 'a', sizeof(record));
+  assert(ndpi_init_serializer(&serializer, ndpi_serialization_format_tlv) != -1);
+  assert(ndpi_serialize_start_of_list(&serializer, "l") != -1);
+  assert(ndpi_serialize_uint32_uint32(&serializer, 1, 1) != -1);
+
+  /* Fill the buffer up to its last byte (a TLV raw record takes one more byte) */
+  size = ndpi_serializer_get_internal_buffer_size(&serializer);
+  used = ndpi_serializer_get_buffer_len(&serializer);
+  assert(size > used + 1 && size - used - 1 <= sizeof(record));
+  assert(ndpi_serialize_raw_record(&serializer, record, size - used - 1) != -1);
+  assert(ndpi_serializer_get_buffer_len(&serializer) == ndpi_serializer_get_internal_buffer_size(&serializer));
+
+  if(ndpi_serialize_end_of_list(&serializer) != 0) {
+    printf("%s: ERROR: end_of_list failed on a full buffer\n", __func__);
+    return -1;
+  }
+  if(ndpi_serializer_get_buffer_len(&serializer) != size + 1) {
+    printf("%s: ERROR: end_of_list not written\n", __func__);
+    return -1;
+  }
+
+  ndpi_term_serializer(&serializer);
+
+  printf("%30s                      OK\n", __func__);
+  return 0;
+}
+
+/* *********************************************** */
+
 int serializeProtoUnitTest(void)
 {
   ndpi_serializer serializer;
@@ -524,7 +560,7 @@ int serializeProtoUnitTest(void)
     assert(ndpi_init_serializer(&serializer, fmt) != -1);
 
     ndpi_protocol ndpi_proto;
-    ndpi_risk risks = 0;
+    ndpi_risk risks;
 
     ndpi_proto.proto.master_protocol = NDPI_PROTOCOL_TLS,
       ndpi_proto.proto.app_protocol = NDPI_PROTOCOL_FACEBOOK,
@@ -532,11 +568,13 @@ int serializeProtoUnitTest(void)
       ndpi_proto.category = NDPI_PROTOCOL_CATEGORY_SOCIAL_NETWORK,
       ndpi_proto.breed = NDPI_PROTOCOL_FUN;
        
-    NDPI_SET_BIT(risks, NDPI_MALFORMED_PACKET);
-    NDPI_SET_BIT(risks, NDPI_TLS_WEAK_CIPHER);
-    NDPI_SET_BIT(risks, NDPI_TLS_OBSOLETE_VERSION);
-    NDPI_SET_BIT(risks, NDPI_TLS_SELFSIGNED_CERTIFICATE);
-    ndpi_serialize_proto(ndpi_info_mod, &serializer, risks, NDPI_CONFIDENCE_DPI, ndpi_proto);
+    ndpi_risk_bitmap_reset(&risks);
+    ndpi_risk_bitmap_set(&risks, NDPI_MALFORMED_PACKET);
+    ndpi_risk_bitmap_set(&risks, NDPI_TLS_WEAK_CIPHER);
+    ndpi_risk_bitmap_set(&risks, NDPI_TLS_OBSOLETE_VERSION);
+    ndpi_risk_bitmap_set(&risks, NDPI_TLS_SELFSIGNED_CERTIFICATE);
+    ndpi_serialize_proto(ndpi_info_mod, &serializer, NDPI_CONFIDENCE_DPI, ndpi_proto);
+    ndpi_serialize_risk(&serializer, risks);
     assert(ndpi_serialize_string_float(&serializer,  "float", FLT_MAX, "%f") != -1);
     if (fmt != ndpi_serialization_format_tlv)
       assert(ndpi_serialize_string_double(&serializer,  "double", ((double)(FLT_MAX))*2, "%lf") != -1);
@@ -546,7 +584,7 @@ int serializeProtoUnitTest(void)
       buffer_len = 0;
       buffer = ndpi_serializer_get_buffer(&serializer, &buffer_len);
 #ifndef WIN32
-      char const * const expected_json_str = "{\"flow_risk\": {\"6\": {\"risk\":\"Self-signed Cert\",\"severity\":\"High\",\"risk_score\": {\"total\":300,\"client\":270,\"server\":30}},\"7\": {\"risk\":\"Obsolete TLS (v1.1 or older)\",\"severity\":\"High\",\"risk_score\": {\"total\":310,\"client\":275,\"server\":35}},\"8\": {\"risk\":\"Weak TLS Cipher\",\"severity\":\"High\",\"risk_score\": {\"total\":150,\"client\":135,\"server\":15}},\"17\": {\"risk\":\"Malformed Packet\",\"severity\":\"Low\",\"risk_score\": {\"total\":160,\"client\":80,\"server\":80}}},\"confidence\": {\"6\":\"DPI\"},\"proto\":\"TLS.Facebook\",\"proto_id\":\"91.119\",\"proto_by_ip\":\"Facebook\",\"proto_by_ip_id\":119,\"encrypted\":1,\"breed\":\"Fun\",\"category_id\":6,\"category\":\"SocialNetwork\",\"float\":340282346638528859811704183484516925440.000000,\"double\":680564693277057719623408366969033850880.000000}";
+      char const * const expected_json_str = "{\"confidence\": {\"6\":\"DPI\"},\"proto\":\"TLS.Facebook\",\"proto_id\":\"91.119\",\"proto_by_ip\":\"Facebook\",\"proto_by_ip_id\":119,\"encrypted\":1,\"breed\":\"Fun\",\"category_id\":6,\"category\":\"SocialNetwork\",\"risks\": {\"6\": {\"risk\":\"Self-signed Cert\",\"severity\":\"High\",\"risk_score\": {\"total\":100,\"client\":90,\"server\":10}},\"7\": {\"risk\":\"Obsolete TLS (v1.1 or older)\",\"severity\":\"High\",\"risk_score\": {\"total\":100,\"client\":90,\"server\":10}},\"8\": {\"risk\":\"Weak TLS Cipher\",\"severity\":\"High\",\"risk_score\": {\"total\":100,\"client\":90,\"server\":10}},\"17\": {\"risk\":\"Malformed Packet\",\"severity\":\"Low\",\"risk_score\": {\"total\":10,\"client\":5,\"server\":5}}},\"float\":340282346638528859811704183484516925440.000000,\"double\":680564693277057719623408366969033850880.000000}";
 
       if (strncmp(buffer, expected_json_str, buffer_len) != 0)
       {
@@ -572,7 +610,7 @@ int serializeProtoUnitTest(void)
       }
     } else if (fmt == ndpi_serialization_format_csv)
     {
-      char const * const expected_csv_hdr_str = "risk,severity,total,client,server,risk,severity,total,client,server,risk,severity,total,client,server,risk,severity,total,client,server,6,proto,proto_id,proto_by_ip,proto_by_ip_id,encrypted,breed,category_id,category,float,double";
+      char const * const expected_csv_hdr_str = "6,proto,proto_id,proto_by_ip,proto_by_ip_id,encrypted,breed,category_id,category,risk,severity,total,client,server,risk,severity,total,client,server,risk,severity,total,client,server,risk,severity,total,client,server,float,double";
       buffer_len = 0;
       buffer = ndpi_serializer_get_header(&serializer, &buffer_len);
       assert(buffer != NULL && buffer_len != 0);
@@ -585,7 +623,7 @@ int serializeProtoUnitTest(void)
       }
 
 #ifndef WIN32
-      char const * const expected_csv_buf_str = "Self-signed Cert,High,300,270,30,Obsolete TLS (v1.1 or older),High,310,275,35,Weak TLS Cipher,High,150,135,15,Malformed Packet,Low,160,80,80,DPI,TLS.Facebook,91.119,Facebook,119,1,Fun,6,SocialNetwork,340282346638528859811704183484516925440.000000,680564693277057719623408366969033850880.000000";
+      char const * const expected_csv_buf_str = "DPI,TLS.Facebook,91.119,Facebook,119,1,Fun,6,SocialNetwork,Self-signed Cert,High,100,90,10,Obsolete TLS (v1.1 or older),High,100,90,10,Weak TLS Cipher,High,100,90,10,Malformed Packet,Low,10,5,5,340282346638528859811704183484516925440.000000,680564693277057719623408366969033850880.000000";
       buffer_len = 0;
       buffer = ndpi_serializer_get_buffer(&serializer, &buffer_len);
       assert(buffer != NULL && buffer_len != 0);
@@ -655,6 +693,7 @@ int main(int argc, char **argv) {
   if (serializerCsvMaxLengthUnitTest() != 0) return -1;
   if (serializerJsonSmallBufferUnitTest() != 0) return -1;
   if (serializerResetUnitTest() != 0) return -1;
+  if (serializerTlvEndOfListUnitTest() != 0) return -1;
   if (serializeProtoUnitTest() != 0) return -1;
 
   return 0;

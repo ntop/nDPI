@@ -48,13 +48,14 @@ static void ndpi_search_drda(struct ndpi_detection_module_struct *ndpi_struct,
     /* check port */
     if(payload_len >= sizeof(struct ndpi_drda_hdr)) {
 
-      struct ndpi_drda_hdr * drda = (struct ndpi_drda_hdr *) packet->payload;
+      struct ndpi_drda_hdr drda;
+      memcpy(&drda, packet->payload, sizeof(drda));
 
-      u_int16_t len = ntohs(drda->length);
+      u_int16_t len = ntohs(drda.length);
 
       /* check first header */
-      if(len != ntohs(drda->length2) + 6 ||
-	 drda->magic != 0xd0)
+      if(len != ntohs(drda.length2) + 6 ||
+	 drda.magic != 0xd0)
 	goto no_drda;
 
       /* check if there are more drda headers */
@@ -65,11 +66,11 @@ static void ndpi_search_drda(struct ndpi_detection_module_struct *ndpi_struct,
 	while(count + sizeof(struct ndpi_drda_hdr) < payload_len)
 	{
 	  /* update info */
-	  drda = (struct ndpi_drda_hdr *)(packet->payload + count);
-	  len = ntohs(drda->length);
+	  memcpy(&drda, packet->payload + count, sizeof(drda));
+	  len = ntohs(drda.length);
 
-	  if(len != ntohs(drda->length2) + 6 ||
-	     drda->magic != 0xd0)
+	  if(len != ntohs(drda.length2) + 6 ||
+	     drda.magic != 0xd0)
 	    goto no_drda;
 	  
 	  count += len;

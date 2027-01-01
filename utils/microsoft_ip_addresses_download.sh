@@ -37,11 +37,11 @@ is_file_empty "${LIST6_MERGED}"
 is_file_empty "${DEST_OUTLOOK}"
 
 #SKYPE/TEAMS
-jq -r '.[] | select(.serviceArea=="Skype") | .ips[]?' < $TMP | grep -v ':' | sort -u | uniq > $LIST
+jq -r '.[] | select(.serviceArea=="MicrosoftTeams") | .ips[]?' < $TMP | grep -v ':' | sort -u | uniq > $LIST
 is_file_empty "${LIST}"
 ./mergeipaddrlist.py $LIST > $LIST_MERGED
 is_file_empty "${LIST_MERGED}"
-jq -r '.[] | select(.serviceArea=="Skype") | .ips[]?' < $TMP | grep ':' | sort -u | uniq > $LIST6
+jq -r '.[] | select(.serviceArea=="MicrosoftTeams") | .ips[]?' < $TMP | grep ':' | sort -u | uniq > $LIST6
 is_file_empty "${LIST6}"
 ./mergeipaddrlist.py $LIST6 > $LIST6_MERGED
 is_file_empty "${LIST6_MERGED}"

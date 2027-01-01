@@ -1185,6 +1185,16 @@ void ndpi_hw_free(struct ndpi_hw_struct *hw) {
 */
 int ndpi_hw_add_value(struct ndpi_hw_struct *hw, const u_int64_t _value, double *forecast,  double *confidence_band) {
   if(hw->num_values < hw->params.num_season_periods) {
+    if(hw->y == NULL) {
+      if(hw->s == NULL)
+        return(-1); /* ndpi_hw_init() failed */
+
+      /* Reallocate the learning buffer freed after the previous learning phase */
+      hw->y = (u_int64_t*)ndpi_calloc(hw->params.num_season_periods, sizeof(u_int64_t));
+      if(hw->y == NULL)
+        return(-1);
+    }
+
     hw->y[hw->num_values++] = _value;
 
     *forecast = 0;
@@ -2108,7 +2118,7 @@ void ndpi_popcount_count(struct ndpi_popcount *h, const u_int8_t *buf, u_int32_t
   /* Trivial alg. TODO: there are lots of better, more performant algorithms */
 
   for(i = 0; i < buf_len / 4; i++)
-    h->pop_count += __builtin_popcount(*(u_int32_t *)(buf + i * 4));
+    h->pop_count += __builtin_popcount(get_u_int32_t(buf + i * 4, 0));
   for(i = 0; i < buf_len % 4; i++)
     h->pop_count += __builtin_popcount(buf[buf_len - (buf_len % 4) + i]);
 
@@ -2221,13 +2231,19 @@ float ndpi_mahalanobis_distance(const u_int32_t *x, u_int32_t size, const float 
 
 /* *********************** */
 
+static inline u_int32_t ndpi_ranking_epoch_len(ndpi_ranking const * const rank) {
+  return ((u_int32_t)(sizeof(ndpi_ranking_epoch_entry) /* header */
+          + (rank->header.max_num_entries * sizeof(ndpi_ranking_epoch_entry))));
+}
+
+/* *********************** */
+
 void ndpi_init_ranking(ndpi_ranking *rank, u_int16_t max_num_entries, u_int16_t num_epochs) {
   memset(rank, '\0', sizeof(ndpi_ranking)); /* To initialize padding */
   rank->header.ranking_version   = NDPI_RANKING_VERSION;
   rank->header.max_num_entries   = max_num_entries;
   rank->header.num_epochs        = (u_int16_t)ndpi_min(num_epochs, 1024);
-  rank->header.epochs_memory_len = rank->header.num_epochs *
-    (sizeof(ndpi_ranking_header) + (rank->header.max_num_entries * sizeof(ndpi_ranking_epoch_entry)));
+  rank->header.epochs_memory_len = rank->header.num_epochs * ndpi_ranking_epoch_len(rank);
   rank->header.next_epoch_id     = 0;
   rank->epochs                   = (char*)ndpi_calloc(1, rank->header.epochs_memory_len);
   if(!rank->epochs) {
@@ -2301,11 +2317,12 @@ void ndpi_print_ranking(ndpi_ranking *rank) {
 	  rank->header.next_epoch_id,
 	  rank->num_updates_without_ranking_changes);
 
-  epoch_len = (sizeof(ndpi_ranking_epoch_entry)*rank->header.max_num_entries) + sizeof(u_int32_t /* epoch */);
+  epoch_len = ndpi_ranking_epoch_len(rank);
 
   for(i=0; i<rank->header.num_epochs; i++) {
     ndpi_ranking_epoch *epoch = (ndpi_ranking_epoch*)&rank->epochs[i*epoch_len];
-    ndpi_ranking_epoch_entry *this_entries = (ndpi_ranking_epoch_entry*)&rank->epochs[i*epoch_len + sizeof(epoch->epoch)];
+    ndpi_ranking_epoch_entry *this_entries =
+      (ndpi_ranking_epoch_entry*)&rank->epochs[((size_t)i * epoch_len + sizeof(ndpi_ranking_epoch_entry))];
     u_int32_t j;
 
     fprintf(stdout, "\t[epoch %u @ %u]\n", i, epoch->epoch);
@@ -2351,11 +2368,11 @@ u_int16_t ndpi_ranking_add_epoch(ndpi_ranking *rank,
 
   qsort(entries, num_epoch_entries, sizeof(ndpi_ranking_epoch_entry), _comp);
 
-  epoch_len = (sizeof(ndpi_ranking_epoch_entry) * rank->header.max_num_entries) + sizeof(u_int32_t /* epoch */);
+  epoch_len = ndpi_ranking_epoch_len(rank);
   offset = epoch_len * rank->header.next_epoch_id;
   this_epoch = (ndpi_ranking_epoch*)&rank->epochs[offset];
 
-  this_entries = (ndpi_ranking_epoch_entry*)&(rank->epochs[offset+sizeof(this_epoch->epoch)]);
+  this_entries = (ndpi_ranking_epoch_entry*)&(rank->epochs[offset + sizeof(ndpi_ranking_epoch_entry)]);
 
   /* Calculate changes */
   offset = epoch_len * ((rank->header.next_epoch_id == 0) ? (rank->header.num_epochs-1) : (rank->header.next_epoch_id - 1));
@@ -2363,7 +2380,7 @@ u_int16_t ndpi_ranking_add_epoch(ndpi_ranking *rank,
 
   if(prev_epoch->epoch > 0) {
     /* Prev epoch was filled up */
-    prev_entries = (ndpi_ranking_epoch_entry*)&(rank->epochs[offset+sizeof(prev_epoch->epoch)]);
+    prev_entries = (ndpi_ranking_epoch_entry*)&(rank->epochs[offset + sizeof(ndpi_ranking_epoch_entry)]);
 
     *prev_ranking_epoch = prev_epoch->epoch;
     memcpy(prev_ranking, prev_entries, e_len);

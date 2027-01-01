@@ -37,7 +37,7 @@ for (const [n, p] of pages.entries()) {
   if (!css) css = await page.evaluate(() => [...document.querySelectorAll('link[rel=stylesheet]')].map((l) => l.href).join('\n'))
   const html = await page.evaluate(() => {
     const d = document.querySelector('.vp-doc')
-    d.querySelectorAll('img').forEach((i) => { i.loading = 'eager'; i.src = i.src })
+    d.querySelectorAll('img').forEach((i) => { i.loading = 'eager' })
     d.querySelectorAll('a.header-anchor').forEach((a) => a.remove())
     return d.innerHTML
   })
