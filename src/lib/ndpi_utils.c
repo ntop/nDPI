@@ -1820,6 +1820,10 @@ int ndpi_dpi2json(struct ndpi_detection_module_struct *ndpi_struct,
     ndpi_serialize_string_string(serializer, "stream_content", ndpi_multimedia_flowtype2str(content, sizeof(content), flow->metadata.flow_multimedia_types));
   }
 
+#ifdef NDPI_ENTERPRISE
+  ndpi_enterprise_metadata2json(flow, serializer);
+#endif
+
   switch(l7_protocol.proto.master_protocol ? l7_protocol.proto.master_protocol : l7_protocol.proto.app_protocol) {
   case NDPI_PROTOCOL_IP_ICMP:
     if(flow->metadata.entropy > 0.0f) {

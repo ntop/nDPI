@@ -1122,6 +1122,7 @@ void init_l2tp_dissector(struct ndpi_detection_module_struct *ndpi_struct);
    implemented in the enterprise sources */
 void ndpi_enterprise_init_protocol_defaults(struct ndpi_detection_module_struct *ndpi_str);
 void ndpi_enterprise_init_dissectors(struct ndpi_detection_module_struct *ndpi_str);
+void ndpi_enterprise_metadata2json(const struct ndpi_flow_struct *flow, ndpi_serializer *serializer);
 #endif
 
 enum cfg_param_type {

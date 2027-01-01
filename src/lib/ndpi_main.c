@@ -8299,6 +8299,11 @@ void ndpi_free_flow_data(struct ndpi_flow_struct* flow) {
       }
     }
 
+    if(flow->metadata.enterprise_md) {
+      ndpi_free(flow->metadata.enterprise_md);
+      flow->metadata.enterprise_md = NULL;
+    }
+
     if(flow->metadata.ndpi.client_fingerprint) {
       ndpi_free(flow->metadata.ndpi.client_fingerprint);
       flow->metadata.ndpi.client_fingerprint = NULL;

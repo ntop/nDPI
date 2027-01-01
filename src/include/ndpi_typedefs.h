@@ -2154,6 +2154,10 @@ struct ndpi_flow_metadata_struct {
     void *plugin_data;
   } custom;
 
+  /* Metadata of the enterprise dissectors (see ndpi_enterprise_metadata.h): NULL in
+     the other builds */
+  struct ndpi_enterprise_metadata *enterprise_md;
+
   /* **Packet** metadata for flows where monitoring is enabled. It is reset after each packet! */
   struct ndpi_metadata_monitoring *monit;
 

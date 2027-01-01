@@ -1903,6 +1903,13 @@ void process_ndpi_collected_info(struct ndpi_workflow * workflow, struct ndpi_fl
       ndpi_serialize_string_string(&flow->ndpi_flow_serializer, "server_hostname", flow->server_hostname);
   }
 
+#ifdef NDPI_ENTERPRISE
+  if(flow->ndpi_flow->metadata.enterprise_md) {
+    flow->info_type = INFO_GENERIC;
+    ndpi_enterprise_metadata2str(flow->ndpi_flow, flow->info, sizeof(flow->info));
+  }
+#endif
+
   if(flow->detection_completed && (!flow->check_extra_packets)) {
     flow->flow_payload = flow->ndpi_flow->core.flow_payload, flow->flow_payload_len = flow->ndpi_flow->core.flow_payload_len;
     flow->ndpi_flow->core.flow_payload = NULL; /* We'll free the memory */
