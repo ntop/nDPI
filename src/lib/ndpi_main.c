@@ -5578,7 +5578,7 @@ static int ndpi_handle_rule(struct ndpi_detection_module_struct *ndpi_str,
     char *id_part = &equal[1];
 
     const char *errstrp;
-    user_proto_id = ndpi_strtonum(id_part, ndpi_str->num_internal_protocols, 65535, &errstrp, 10);
+    user_proto_id = ndpi_strtonum(id_part, ndpi_str->num_supported_protocols, 65535, &errstrp, 10);
     if(errstrp != NULL) {
       NDPI_LOG_ERR(ndpi_str, "Invalid protocol ID '%s': %s\n", id_part, errstrp);
       return(-1);
