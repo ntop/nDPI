@@ -6721,7 +6721,8 @@ void ndpi_register_dissector(char *dissector_name, struct ndpi_detection_module_
   va_list ap;
   int i, dissector_enabled = 0, first_protocol_id = -1;
   u_int32_t idx = ndpi_str->callback_buffer_num;
-
+  u_int16_t ndpi_protocol_id = 0;
+  
   if(ndpi_str->license_type == NDPI_LICENSE_FOR_PROFIT_LGPL &&
      dissector_license_type == DISSECTOR_LICENSE_NTOP_DUAL_LICENSE) {
     NDPI_LOG_ERR(ndpi_str, "Dissector %s not loaded: incompatible license\n", dissector_name);
@@ -6742,7 +6743,7 @@ void ndpi_register_dissector(char *dissector_name, struct ndpi_detection_module_
 
   va_start(ap, num_protocol_ids);
   for(i = 0; i < num_protocol_ids; i++) {
-    int ndpi_protocol_id = va_arg(ap, int);
+    ndpi_protocol_id = (u_int16_t)va_arg(ap, int);
 
     if(!ndpi_is_valid_protoId(ndpi_str, ndpi_protocol_id)) {
       /* Missing ndpi_set_proto_defaults()? */
@@ -6759,6 +6760,7 @@ void ndpi_register_dissector(char *dissector_name, struct ndpi_detection_module_
 #if 1
 	/* Overwrite the existing function dissector */
 	ndpi_str->callback_buffer[ndpi_str->proto_defaults[ndpi_protocol_id].dissector_idx].func = func;
+	ndpi_str->callback_buffer[ndpi_str->proto_defaults[ndpi_protocol_id].dissector_idx].dissector_license_type = dissector_license_type;
 	return;
 #else
         NDPI_LOG_ERR(ndpi_str, "Internal error: protocol %d/%s has been already registered (%d/%d)\n",
@@ -6793,7 +6795,6 @@ void ndpi_register_dissector(char *dissector_name, struct ndpi_detection_module_
   } else {
     NDPI_LOG_DBG(ndpi_str, "Dissector %s disabled\n", dissector_name);
   }
-  return;
 }
 
 /* ******************************************************************** */
@@ -12454,22 +12455,32 @@ static char *default_ports_string(char *ports_str, ndpi_port_range *default_port
 /* ****************************************************** */
 
 void ndpi_dump_protocols(struct ndpi_detection_module_struct *ndpi_str, FILE *dump_out) {
-  int i;
+  u_int16_t i;
 
   if(!ndpi_str || !dump_out) return;
 
   ndpi_finalize_initialization(ndpi_str);
 
-  for(i = 0; i < (int)ndpi_get_num_protocols(ndpi_str); i++) {
+  for(i = 0; i < (u_int16_t)ndpi_get_num_protocols(ndpi_str); i++) {
+    u_int j;
     char udp_ports[128] = "";
     char tcp_ports[128] = "";
-
+    bool found;
+    
     if(!ndpi_is_valid_protoId(ndpi_str, i))
       continue; /* Unused id */
-
-    fprintf(dump_out, "%3d %8d %-26s %-10s %-8s %-21s %-18s %-31s %-31s %6d\n",
+    
+    for(j=0, found = false; j<ndpi_str->callback_buffer_num; j++) {
+      if(ndpi_str->callback_buffer[j].first_protocol_id == i) {
+	found = true;
+	break;
+      }
+    }
+    
+    fprintf(dump_out, "%4d %8d %-26s %-8s %-10s %-8s %-21s %-18s %-31s %-31s %6d\n",
 	    i, ndpi_map_ndpi_id_to_user_proto_id(ndpi_str, i),
 	    ndpi_str->proto_defaults[i].protoName,
+	    ((i < NDPI_ENTERPRISE_PROTOCOL_ID_FIRST) && (ndpi_str->callback_buffer[j].dissector_license_type == DISSECTOR_LICENSE_LGPL)) ? "" : "Ent",
 	    ndpi_get_l4_proto_name(ndpi_get_l4_proto_info(ndpi_str, i)),
 	    ndpi_str->proto_defaults[i].isAppProtocol ? "" : "X",
 	    ndpi_get_proto_breed_name(ndpi_str->proto_defaults[i].protoBreed),

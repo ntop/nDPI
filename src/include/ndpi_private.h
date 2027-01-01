@@ -56,6 +56,7 @@ typedef struct {
 enum ndpi_dissector_license_type {
   DISSECTOR_LICENSE_LGPL = 0,
   DISSECTOR_LICENSE_NTOP_DUAL_LICENSE,
+  DISSECTOR_LICENSE_NTOP_ENTERPRISE,
 };
 
 struct call_function_struct {

@@ -1052,8 +1052,9 @@ static void help(u_int long_help) {
            (unsigned long long)sizeof(((struct ndpi_flow_struct *)0)->metadata.protos));
 
     printf("\n\nnDPI supported protocols:\n");
-    printf("%3s %8s %-26s %-10s %-8s %-21s %-18s %-31s %-31s %6s\n",
-	   "Id", "Userd-id", "Protocol", "Layer_4", "Nw_Proto", "Breed", "Category","Def UDP Port/s","Def TCP Port/s", "Custom");
+    printf("%4s %8s %-26s %-8s %-10s %-8s %-21s %-18s %-31s %-31s %6s\n",
+	   "Id", "Used-id", "Protocol", "License", "Layer_4", "Nw_Proto",
+	   "Breed", "Category","Def UDP Port/s","Def TCP Port/s", "Custom");
     num_threads = 1;
 
     ndpi_dump_protocols(ndpi_str, stdout);
