@@ -304,13 +304,14 @@ echo "Setting API version to ${NDPI_API_VERSION}"
 dnl> Enterprise build. NDPI_ENTERPRISE is defined in ndpi_define.h (not in
 dnl> ndpi_config.h), because the applications must see it, too
 ENTERPRISE_DIR=
+ENTERPRISE_INC=
 NDPI_ENTERPRISE_DEFINE="/* #undef NDPI_ENTERPRISE */"
 AC_ARG_WITH(enterprise,
   AS_HELP_STRING([--with-enterprise@<:@=DIR@:>@],
-                 [Build the enterprise version, using the private sources in DIR (default: ${PWD}/../ndpi-pro/enterprise)]))
+                 [Build the enterprise version, using the private sources in DIR (default: ../ndpi-pro/enterprise)]))
 AS_IF([test "x${with_enterprise}" != "x" && test "x${with_enterprise}" != "xno"], [
   AS_IF([test "x${with_enterprise}" = "xyes"],
-        [ENTERPRISE_DIR="${PWD}/../ndpi-pro/enterprise"],
+        [ENTERPRISE_DIR="${srcdir}/../ndpi-pro/enterprise"],
         [ENTERPRISE_DIR="${with_enterprise}"])
   AS_IF([test ! -d "${ENTERPRISE_DIR}/src/lib"],
         [AC_MSG_ERROR([enterprise sources not found: missing ${ENTERPRISE_DIR}/src/lib])])
@@ -322,15 +323,16 @@ AS_IF([test "x${with_enterprise}" != "x" && test "x${with_enterprise}" != "xno"]
   AS_IF([test "x${ENTERPRISE_TAG}" = "x"], [ENTERPRISE_TAG="nogit"])
   GIT_RELEASE="${GIT_RELEASE}-enterprise-${ENTERPRISE_TAG}"
   NDPI_ENTERPRISE_DEFINE="#define NDPI_ENTERPRISE 1"
-  ADDITIONAL_INCS="${ADDITIONAL_INCS} -I${PWD}/../ndpi-pro/enterprise/src/include"
+  dnl> Defined in ndpi_define.h, too
   AC_DEFINE(HAVE_NDPI_ENTERPRISE, 1, [nDPI enterprise is present])
+  dnl> ndpi_api.h includes the enterprise public headers
+  ENTERPRISE_INC="-I${ENTERPRISE_DIR}/src/include"
+  ADDITIONAL_INCS="${ADDITIONAL_INCS} ${ENTERPRISE_INC}"
   AC_MSG_RESULT([Enterprise build, using ${ENTERPRISE_DIR}])
 ])
 AC_SUBST(ENTERPRISE_DIR)
+AC_SUBST(ENTERPRISE_INC)
 AC_SUBST(NDPI_ENTERPRISE_DEFINE)
-dnl> Copies of the enterprise public headers (see src/lib/Makefile.in): the next
-dnl> build creates them again, if needed
-rm -rf src/include/enterprise
 
 AC_DEFINE_UNQUOTED(NDPI_GIT_RELEASE, "${GIT_RELEASE}", [GIT Release])
 AC_DEFINE_UNQUOTED(NDPI_GIT_DATE, "${GIT_DATE}", [Last GIT change])
