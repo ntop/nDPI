@@ -798,7 +798,7 @@ typedef enum {
   Ids reserved for the protocols available only in the enterprise version: do NOT
   use them for public protocols! After 799, the next public id is 901
 */
-#define NDPI_ENTERPRISE_PROTOCOL_ID_FIRST	800
-#define NDPI_ENTERPRISE_PROTOCOL_ID_LAST	900
+#define NDPI_ENTERPRISE_PROTOCOL_ID_FIRST	1025
+#define NDPI_ENTERPRISE_PROTOCOL_ID_LAST	2048
 
 #endif /* __NDPI_PROTOCOL_IDS_H__ */
